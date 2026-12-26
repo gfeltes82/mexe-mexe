@@ -7,29 +7,38 @@
 <meta name="description" content="Jogue mexe-mexe online com os amigos: crie uma sala, mande o link e baixe suas trincas e sequências.">
 <meta property="og:title" content="Bora jogar mexe-mexe?">
 <meta property="og:description" content="Abra o link, digite seu nome e entre na mesa.">
-<meta name="theme-color" content="#f6b91a">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='5' y='2' width='22' height='28' rx='4' fill='%23b3122a'/><text x='16' y='23' font-size='20' text-anchor='middle' fill='white'>♥</text></svg>">
+<meta name="theme-color" content="#072b30">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='5' y='2' width='22' height='28' rx='5' fill='%23ffc52e'/><text x='16' y='23' font-size='20' text-anchor='middle' fill='%23d9203c'>♥</text></svg>">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main id="app"></main>
+<div id="banner" aria-hidden="true">Sua vez!</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <dialog id="help">
   <h2>Como jogar</h2>
   <p><b>Objetivo:</b> ser a primeira pessoa a ficar sem cartas na mão. Cada um começa com 9.</p>
   <p><b>Na sua vez</b>, baixe uma ou mais cartas formando jogos, ou compre uma do monte.</p>
-  <ul>
-    <li><b>Trinca:</b> 3 ou mais cartas do mesmo valor, sempre com pelo menos 3 naipes diferentes. Depois disso pode repetir naipe. Se ao mexer sobrarem menos de 3 naipes, a jogada é ilegal.</li>
-    <li><b>Sequência:</b> 3 ou mais cartas seguidas do mesmo naipe. O Ás vale antes do 2 ou depois do Rei.</li>
-    <li><b>Curinga (★):</b> substitui qualquer carta.</li>
-  </ul>
-  <p><b>Mexer na mesa:</b> você pode separar, juntar e remontar qualquer jogo da mesa. No fim da vez, todos os jogos precisam estar completos, e carta da mesa não volta para a mão.</p>
+  <section><b>Trinca:</b> 3 ou mais cartas do mesmo valor, sempre com pelo menos 3 naipes diferentes. Depois disso pode repetir naipe.<div class="ex" data-ex="6,19,32"></div></section>
+  <section><b>Sequência:</b> 3 ou mais cartas seguidas do mesmo naipe. O Ás vale antes do 2 ou depois do Rei.<div class="ex" data-ex="16,17,18,19"></div></section>
+  <section><b>Curinga:</b> substitui qualquer carta.<div class="ex" data-ex="10,104,12"></div></section>
+  <p><b>Mexer na mesa:</b> você pode separar, juntar e remontar qualquer jogo da mesa. No fim da vez, todos os jogos precisam estar completos, e carta da mesa não volta para a mão. Se sobrar trinca com menos de 3 naipes, a jogada é ilegal.</p>
   <p><b>Para mover cartas:</b> toque em uma ou mais e depois em “Pôr aqui” ou “Novo jogo”. Ou arraste. No celular, segure um instante a carta da mesa antes de arrastar. Leve a carta até a borda de cima ou de baixo da mesa para ela rolar.</p>
   <p><b>Se o tempo acabar:</b> a jogada vale se a mesa estiver certa. Senão, as cartas voltam e você compra uma.</p>
   <p><b>Pontos:</b> quem bate não soma nada. Os outros somam as cartas que ficaram na mão: curinga 20, Ás 15, Rei, Dama e Valete 10, e as demais o próprio número. O placar soma as partidas, e quem tem menos pontos está na frente.</p>
   <form method="dialog"><button class="main">Entendi</button></form>
+</dialog>
+<dialog id="menu">
+  <h2>Menu</h2>
+  <div class="list">
+    <button data-help>Como jogar</button>
+    <button data-do="share">Convidar mais gente</button>
+    <button data-sound></button>
+    <button data-do="leave" class="danger">Sair da partida</button>
+    <form method="dialog"><button class="main">Voltar ao jogo</button></form>
+  </div>
 </dialog>
 <script type="module" src="app.js"></script>
 </body>

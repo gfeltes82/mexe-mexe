@@ -35,10 +35,47 @@ function card(c, cls = '') {
   const j = isJoker(c);
   const r = j ? '★' : RANK[rankOf(c)];
   const s = j ? '' : SUIT[suitOf(c)];
-  const red = !j && suitOf(c) % 2 ? 'red' : '';
+  const red = j ? 'joker' : suitOf(c) % 2 ? 'red' : '';
   const name = j ? 'Curinga' : `${RNAME[rankOf(c)]} de ${SNAME[suitOf(c)]}`;
   return `<button type="button" class="card ${red} ${cls}" data-c="${c}" aria-label="${name}" aria-pressed="${sel.has(c)}"><span>${r}<small>${s}</small></span><em>${j ? '★' : s}</em></button>`;
 }
+
+/** Carta só de enfeite, sem interação. */
+const still = (c, style = '') => card(c).replace(/ data-c="\d+"| aria-pressed="\w+"| type="button"/g, '')
+  .replace('<button', `<div role="img" style="${style}"`).replace('</button>', '</div>');
+for (const el of document.querySelectorAll('[data-ex]')) el.innerHTML = el.dataset.ex.split(',').map((c) => still(+c)).join('');
+
+const HUES = ['#ffd166', '#7bdff2', '#ff9f80', '#b8e986', '#f7aef8', '#9db4ff', '#ffe5b4', '#6ee7b7'];
+const avatar = (p, inner = '') => `<div class="av" style="--c:${HUES[p.id % 8]}">${esc([...p.name][0].toUpperCase())}${inner}</div>`;
+const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICON = {
+  menu: svg('M4 7h16M4 12h16M4 17h16'),
+  undo: svg('M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3'),
+  sort: svg('M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4'),
+  share: svg('M12 15V3M7 8l5-5 5 5M5 13v7h14v-7'),
+};
+const calm = matchMedia('(prefers-reduced-motion:reduce)');
+
+// ---------- sons ----------
+let audio = null, mute = store.get('mm-mute') === '1';
+addEventListener('pointerdown', () => {
+  try { audio ??= new AudioContext(); if (audio.state === 'suspended') audio.resume(); } catch { /* sem som */ }
+}, true);
+function sound(notes, gap = 0.09, vol = 0.12) {
+  if (mute || audio?.state !== 'running') return;
+  notes.forEach((f, i) => {
+    const t = audio.currentTime + i * gap, o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'triangle';
+    o.frequency.value = f;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    o.connect(g).connect(audio.destination);
+    o.start(t);
+    o.stop(t + 0.24);
+  });
+}
+const soundLabel = () => { $('[data-sound]').textContent = mute ? 'Som: desligado' : 'Som: ligado'; };
+soundLabel();
 
 function toast(msg) {
   const t = $('#toast');
@@ -51,11 +88,10 @@ function toast(msg) {
 
 // ---------- entrada ----------
 function door(msg) {
-  const fan = [0, 14, 41, 39, 12]; // só enfeite
-  app.innerHTML = `<div class="door"><div class="poster"><div class="fan">${fan
-    .map((c, i) => card(c).replace('<button type="button"', `<div style="transform:rotate(${(i - 2) * 11}deg)"`).replace('</button>', '</div>').replace(/aria-\w+="[^"]*"/g, '')).join('')}</div></div>
+  const fan = [0, 14, 104, 41, 12]; // só enfeite
+  app.innerHTML = `<div class="door"><div class="poster"><div class="fan">${fan.map((c, i) => still(c, `transform:rotate(${(i - 2) * 11}deg)`)).join('')}</div></div>
   <form class="panel"><h1>Mexe-Mexe</h1>
-    ${msg ? `<p role="alert"><b>${esc(msg)}</b></p>` : ''}
+    ${msg ? `<div class="alert" role="alert">${esc(msg)}</div>` : ''}
     <p>${code ? `Convite para a sala <b>${esc(code)}</b>. Digite seu nome e entre.` : 'Crie uma sala, mande o link para a turma e jogue de qualquer lugar.'}</p>
     <label>Seu nome<input type="text" id="name" maxlength="16" autocomplete="nickname" value="${esc(store.get('mm-name') || '')}"></label>
     ${code
@@ -152,14 +188,40 @@ function receive(m) {
   sel = new Set([...sel].filter((c) => have.has(c)));
   endsAt = m.left === null ? null : Date.now() + m.left;
   if (old?.turnNo !== m.turnNo || (m.left ?? 0) > clockFull) clockFull = Math.max(m.left ?? 1, 1);
-  if (m.event && old && m.event.seq !== old.event?.seq) announce(m.event);
   const started = mine() && !(old?.phase === 'playing' && old.turn === old.me);
-  if (started) navigator.vibrate?.(120);
+  if (started) {
+    navigator.vibrate?.(120);
+    sound([523, 784]);
+    if (!calm.matches) {
+      $('#banner').animate([
+        { opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'scale(1)', offset: 0.2 },
+        { opacity: 1, transform: 'scale(1)', offset: 0.75 }, { opacity: 0, transform: 'scale(1.05)' },
+      ], { duration: 1000, easing: 'ease-out' });
+    }
+  }
+  if (m.phase === 'over' && old?.phase === 'playing') {
+    for (const a of $('#banner').getAnimations()) a.cancel();
+    $('#toast').classList.remove('on');
+    const won = m.winners.includes(m.me);
+    sound(won ? [523, 659, 784, 1047] : [392, 330], 0.13);
+    if (won && !calm.matches) confetti();
+  }
+  if (m.phase !== 'playing' && m.phase !== 'over') $('#menu').close();
   document.title = mine() ? 'Sua vez! Mexe-Mexe' : 'Mexe-Mexe online';
   render();
+  if (m.event && old && m.event.seq !== old.event?.seq && m.phase !== 'over') announce(m.event);
   if (m.phase === 'over' && old?.phase === 'playing') $('.board').scrollTop = 0;
 }
+function confetti() {
+  const box = document.createElement('div');
+  box.className = 'bits';
+  box.innerHTML = Array.from({ length: 70 }, (_, i) => `<i style="left:${Math.random() * 100}%;background:${HUES[i % 8]};animation-delay:${Math.random() * 0.7}s;--x:${Math.random() * 160 - 80}px;--r:${Math.random() * 1400 - 700}deg"></i>`).join('');
+  document.body.append(box);
+  setTimeout(() => box.remove(), 3600);
+}
 function announce(e) {
+  if (e.kind === 'play') sound([330, 440], 0.06, 0.08);
+  if (e.kind === 'draw') sound([240], 0, 0.07);
   if (e.id === st.me && ['play', 'pass', 'join'].includes(e.kind)) return;
   const who = e.id === st.me ? 'Você' : e.name;
   const msg = {
@@ -219,25 +281,32 @@ function render({ keep, show } = {}) {
   if (show !== undefined) board.querySelector(`[data-c="${show}"]`)?.closest('.meld').scrollIntoView({ block: 'nearest' });
   if (focus !== null) document.querySelector(`.game [data-c="${focus}"]`)?.focus({ preventScroll: true });
   tick();
-  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  if (calm.matches) return;
+  // Carta que já estava na tela desliza; carta nova vem do monte (mão) ou de quem jogou (mesa).
+  const deck = $('.stock i')?.getBoundingClientRect();
+  const from = document.querySelector(`.seat[data-p="${st.event?.id}"] .av`)?.getBoundingClientRect() ?? deck;
+  const deal = before.size === 0;
+  let n = 0;
   for (const el of document.querySelectorAll('.game [data-c]')) {
-    const a = before.get(el.dataset.c);
+    const known = before.get(el.dataset.c);
+    const a = known ?? (el.closest('.hand') ? deck : deal ? null : from);
     if (!a) continue;
     const b = el.getBoundingClientRect();
     const dx = a.left - b.left, dy = a.top - b.top;
-    if (Math.abs(dx) + Math.abs(dy) > 2) {
-      el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
-    }
+    if (Math.abs(dx) + Math.abs(dy) < 3) continue;
+    const start = known ? {} : { opacity: 0.2, scale: '.5' };
+    el.animate([{ translate: `${dx}px ${dy}px`, ...start }, { translate: '0 0' }],
+      { duration: known ? 180 : 320, delay: known ? 0 : n++ * 45, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' });
   }
 }
 
 const optsHtml = (host) => {
   const o = st.opts, d = host ? '' : 'disabled';
-  return `<fieldset id="opts" ${d}><legend>Regras da mesa</legend>
-    <label>Tempo por jogada<select id="o-timer">${[[60, '1 minuto'], [90, '1 minuto e meio'], [180, '3 minutos'], [0, 'Sem limite']]
-      .map(([v, t]) => `<option value="${v}" ${v === o.timer ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-    <label class="check"><input type="checkbox" id="o-draw" ${o.playAfterDraw ? 'checked' : ''}>Quem compra ainda pode jogar na mesma vez</label>
-    <label class="check"><input type="checkbox" id="o-jokers" ${o.jokers ? 'checked' : ''}>Jogar com 4 curingas</label></fieldset>`;
+  return `<fieldset id="opts" ${d} aria-label="Regras da mesa">
+    <div><div class="cap">Tempo por jogada</div><div class="seg">${[[60, '1 min'], [90, '1:30'], [180, '3 min'], [0, 'Livre']]
+      .map(([v, t]) => `<label><input type="radio" name="timer" value="${v}" ${v === o.timer ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></div>
+    <label class="check">Quem compra ainda pode jogar na mesma vez<input type="checkbox" id="o-draw" ${o.playAfterDraw ? 'checked' : ''}></label>
+    <label class="check">Jogar com 4 curingas<input type="checkbox" id="o-jokers" ${o.jokers ? 'checked' : ''}></label></fieldset>`;
 };
 const startHtml = (label) => {
   const host = st.players.find((p) => p.id === st.host);
@@ -247,11 +316,11 @@ const startHtml = (label) => {
 };
 
 function lobby() {
-  app.innerHTML = `<div class="panel" style="min-height:100%">
+  const free = Math.max(0, Math.min(8, Math.ceil((st.players.length + 1) / 4) * 4) - st.players.length);
+  app.innerHTML = `<div class="panel lobby">
     <h1>Sala de espera</h1>
-    <p>Mande o link para a turma. Cabem até 8 pessoas.</p>
-    <div class="row"><span class="code">${esc(st.code)}</span><button data-do="share">Convidar</button></div>
-    <ul class="people">${st.players.map((p) => `<li class="${p.online ? '' : 'off'}"><span>${esc(p.name)}${p.id === st.me ? ' (você)' : ''}</span><span>${p.online ? (p.id === st.host ? 'Comanda a mesa' : '') : 'fora do ar'}</span></li>`).join('')}</ul>
+    <div class="ticket"><div><small>Código da sala</small><span class="code">${esc(st.code)}</span></div><button data-do="share">${ICON.share}Convidar</button></div>
+    <ul class="people">${st.players.map((p) => `<li class="${p.online ? '' : 'off'}">${avatar(p)}<div class="nm">${esc(p.name)}</div><i>${p.online ? (p.id === st.me ? 'você' : p.id === st.host ? 'comanda' : 'na mesa') : 'fora do ar'}</i></li>`).join('')}${'<li class="free"><div class="av">+</div><i>livre</i></li>'.repeat(free)}</ul>
     ${optsHtml(st.host === st.me)}
     ${startHtml('Começar partida')}
     <div class="row"><button class="quiet" data-help>Como jogar</button><button class="quiet" data-do="leave">Sair da sala</button></div></div>`;
@@ -275,11 +344,11 @@ function gameHtml() {
     : my ? (st.drewThisTurn ? 'Jogue ou passe a vez' : 'Sua vez!') : `Vez de ${esc(cur?.name)}`;
   const seats = st.players.filter((p) => p.in).map((p) => {
     const n = p.id === st.me ? hand.length : p.count;
-    return `<div class="seat ${p.id === st.turn ? 'now' : ''} ${p.online ? '' : 'off'}">${p.id === st.me ? 'Você' : esc(p.name)} <b aria-label="${n} cartas">${n}</b></div>`;
+    return `<div class="seat ${p.id === st.turn ? 'now' : ''} ${p.online ? '' : 'off'}" data-p="${p.id}">${avatar(p, `<b aria-label="${n} cartas">${n}</b>`)}<div class="nm">${p.id === st.me ? 'Você' : esc(p.name)}</div></div>`;
   }).join('');
   const melds = table.map((g, i) => {
     const ok = arrange(g);
-    const target = my && sel.size && !g.every((c) => sel.has(c));
+    const target = my && sel.size && ![...sel].every((c) => g.includes(c));
     const fits = target && arrange([...g.filter((c) => !sel.has(c)), ...sel]);
     return `<div class="meld ${ok ? '' : 'bad'} ${fits ? 'fits' : ''} ${g.length > 8 ? 'long' : ''}" data-g="${i}"><div class="cards">${g
       .map((c) => card(c, `${sel.has(c) ? 'sel' : ''} ${fresh.has(c) ? 'fresh' : ''}`)).join('')}</div>${ok ? '' : '<small>${problem(g)}</small>'}${target ? `<button data-to="${i}">Pôr aqui</button>` : ''}</div>`;
@@ -290,44 +359,49 @@ function gameHtml() {
   else {
     const draws = st.stock > 0 && !st.drewThisTurn;
     const acts = !my ? '' : `
-      ${put.length || undo.length ? '<button data-do="undo">Desfazer</button><button data-do="reset">Voltar tudo</button>' : ''}
+      ${put.length || undo.length ? `<button data-do="undo">${ICON.undo}Desfazer</button><button data-do="reset">Voltar tudo</button>` : ''}
       ${put.length
-        ? `<button class="main" data-do="commit" ${bad ? 'disabled' : ''}>${bad ? table.some((g) => problem(g) === 'Precisa de 3 naipes') ? 'Trinca sem 3 naipes' : 'Tem jogo incompleto' : hand.length ? 'Confirmar jogada' : 'Bater!'}</button>`
+        ? `<button class="main" data-do="commit" ${bad ? 'disabled' : ''}>${bad ? table.some((g) => problem(g) === 'Precisa de 3 naipes') ? 'Trinca sem 3 naipes' : 'Tem jogo incompleto' : hand.length ? 'Confirmar' : 'Bater!'}</button>`
         : draws
           ? `<button class="main" data-do="draw">${st.opts.playAfterDraw ? 'Comprar carta' : 'Comprar e passar'}</button>`
           : '<button class="main" data-do="pass">Passar a vez</button>'}`;
-    foot = `<div class="hand ${hand.length > 14 ? 'many' : ''}" data-hand><div class="clock"><i></i></div>
-      <div class="cards">${hand.map((c) => card(c, `${sel.has(c) ? 'sel' : ''} ${c === st.drew ? 'fresh' : ''}`)).join('')}</div>
-      ${st.phase === 'playing' ? `<div class="acts ${put.length || undo.length ? 'busy' : ''}"><button data-do="sort">${sort === 'suit' ? 'Por valor' : 'Por naipe'}</button>${acts}</div>` : ''}</div>`;
+    const max = innerWidth < 700 ? 12 : 24;
+    const rows = Math.max(1, Math.ceil(hand.length / max)), per = Math.ceil(hand.length / rows);
+    foot = `<div class="hand ${rows > 1 ? 'two' : ''}" data-hand>
+      <div class="cards">${Array.from({ length: rows }, (_, r) => `<div class="line" style="--n:${Math.max(2, per)}">${hand.slice(r * per, r * per + per)
+        .map((c) => card(c, `${sel.has(c) ? 'sel' : ''} ${c === st.drew ? 'fresh' : ''}`)).join('')}</div>`).join('')}</div>
+      ${st.phase === 'playing' ? `<div class="acts ${put.length || undo.length ? 'busy' : ''}"><button data-do="sort">${ICON.sort}${sort === 'suit' ? 'Por valor' : 'Por naipe'}</button>${acts}</div>` : ''}</div>`;
   }
-  return `<div class="game">
-    <header class="top"><div class="seats">${seats}</div><button data-help aria-label="Como jogar">?</button><button data-do="leave">Sair</button></header>
+  return `<div class="game ${my ? 'mine' : ''}">
+    <header class="top"><div class="seats">${seats}</div><button data-menu aria-label="Menu">${ICON.menu}</button></header>
     <section class="board">
       ${st.phase === 'over' ? overHtml() : ''}
       <div class="status"><h2>${title}</h2><div class="stock"><span id="secs"></span><i></i><span aria-label="${st.stock} cartas no monte">${st.stock}</span></div></div>
       <div class="melds ${my && sel.size ? 'picking' : ''}">${melds}${my
         ? `<button class="new" data-to="new" ${sel.size ? '' : 'disabled'}>Novo jogo</button>`
-        : table.length ? '' : '<p class="empty">A mesa está vazia. A primeira trinca ou sequência aparece aqui.</p>'}</div>
+        : table.length || st.phase === 'over' ? '' : '<p class="empty">A mesa está vazia. A primeira trinca ou sequência aparece aqui.</p>'}</div>
     </section>${foot}</div>`;
 }
 
 function overHtml() {
   const names = st.players.filter((p) => st.winners.includes(p.id)).map((p) => (p.id === st.me ? 'Você' : p.name));
   const why = { stuck: 'O monte acabou e ninguém tinha jogo. Ganha quem ficou com menos cartas; no empate, menos pontos.', alone: 'Todo mundo saiu da mesa.' }[st.event?.kind];
-  const score = [...st.players].sort((a, b) => a.points - b.points).map((p) => `<tr><td>${esc(p.name)}</td><td>${p.round === null ? '–' : '+' + p.round}</td><td>${p.points}</td><td>${p.wins}</td></tr>`).join('');
+  const score = [...st.players].sort((a, b) => a.points - b.points).map((p) => `<li class="${st.winners.includes(p.id) ? 'win' : ''}">${avatar(p)}
+    <div><b>${p.id === st.me ? 'Você' : esc(p.name)}</b><small>${p.wins} ${p.wins === 1 ? 'vitória' : 'vitórias'}${p.round === null ? '' : ` · +${p.round} nesta partida`}</small></div>
+    <strong>${p.points}<small>pontos</small></strong></li>`).join('');
   return `<div class="done"><h2>${esc(names.join(' e ') || 'Alguém')} ${names.length > 1 ? 'ganharam' : 'ganhou'}!</h2>
-    ${why ? `<p>${why}</p>` : ''}<table><thead><tr><th>Placar</th><th>Partida</th><th>Total</th><th>Vitórias</th></tr></thead><tbody>${score}</tbody></table><p>Quanto menos pontos, melhor.</p><div class="row">${startHtml('Jogar de novo')}<button data-do="share">Convidar</button></div></div>`;
+    ${why ? `<p>${why}</p>` : ''}<ol>${score}</ol><p>Quem tem menos pontos está na frente.</p><div class="row">${startHtml('Jogar de novo')}<button data-do="share">Convidar</button></div></div>`;
 }
 
 function tick() {
-  const bar = $('.clock i'), secs = $('#secs');
+  const secs = $('#secs'), now = $('.seat.now');
   if (!secs) return;
   const left = endsAt === null ? null : Math.max(0, endsAt - Date.now());
+  const hurry = left !== null && left < 15000;
   secs.textContent = left === null ? '' : `${Math.ceil(left / 1000)}s`;
-  if (bar) {
-    bar.style.transform = `scaleX(${left === null ? 0 : Math.min(1, left / clockFull)})`;
-    bar.parentElement.classList.toggle('hurry', left !== null && left < 15000);
-  }
+  secs.classList.toggle('hurry', hurry);
+  now?.classList.toggle('hurry', hurry);
+  now?.firstElementChild.style.setProperty('--p', left === null ? 1 : Math.min(1, left / clockFull));
 }
 setInterval(tick, 250);
 
@@ -378,10 +452,13 @@ const acts = {
   leave() {
     if (st.phase === 'playing' && !acts.leave.sure) {
       acts.leave.sure = true;
-      setTimeout(() => { acts.leave.sure = false; }, 4000);
-      return toast('Toque em Sair de novo para abandonar a partida.');
+      const b = $('#menu [data-do=leave]');
+      b.textContent = 'Toque de novo para sair';
+      setTimeout(() => { acts.leave.sure = false; b.textContent = 'Sair da partida'; }, 4000);
+      return;
     }
     acts.leave.sure = false;
+    $('#menu').close();
     leaving = true;
     store.set('mm-room', '');
     send({ type: 'leave' });
@@ -389,6 +466,7 @@ const acts = {
     home();
   },
   async share() {
+    $('#menu').close();
     const url = `${location.origin}/?sala=${st.code}`;
     if (navigator.share && matchMedia('(pointer:coarse)').matches) {
       try { return await navigator.share({ title: 'Mexe-Mexe', text: 'Bora jogar mexe-mexe?', url }); }
@@ -402,7 +480,14 @@ const acts = {
 document.addEventListener('click', (e) => {
   const el = e.target.closest('button');
   if (!el) return;
-  if ('help' in el.dataset) return $('#help').showModal();
+  if ('sound' in el.dataset) {
+    mute = !mute;
+    store.set('mm-mute', mute ? '1' : '0');
+    soundLabel();
+    return sound([523]);
+  }
+  if ('menu' in el.dataset) return $('#menu').showModal();
+  if ('help' in el.dataset) { $('#help').showModal(); $('#help').scrollTop = 0; return; }
   if (!st) return;
   if (el.dataset.do) return acts[el.dataset.do]();
   if (el.dataset.to) return moveTo([...sel], el.dataset.to === 'new' ? 'new' : +el.dataset.to);
@@ -410,7 +495,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (!e.target.closest('#opts')) return;
-  send({ type: 'opts', opts: { timer: +$('#o-timer').value, playAfterDraw: $('#o-draw').checked, jokers: $('#o-jokers').checked } });
+  send({ type: 'opts', opts: { timer: +$('[name=timer]:checked').value, playAfterDraw: $('#o-draw').checked, jokers: $('#o-jokers').checked } });
 });
 
 // Arrastar: na mão e com mouse começa ao mover; carta da mesa no toque pede segurar um instante,
@@ -467,7 +552,8 @@ document.addEventListener('pointerdown', (e) => {
       $('.melds').classList.add('picking');
       for (const m of document.querySelectorAll('.meld')) {
         const g = table[+m.dataset.g].filter((k) => !list.includes(k));
-        if (g.length && arrange([...g, ...list])) m.classList.add('fits');
+        const home = list.every((k) => table[+m.dataset.g].includes(k));
+        if (!home && g.length && arrange([...g, ...list])) m.classList.add('fits');
       }
       frame = requestAnimationFrame(glide);
       for (const k of cards()) document.querySelector(`.game [data-c="${k}"]`)?.classList.add('held');
