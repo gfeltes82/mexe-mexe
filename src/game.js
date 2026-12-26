@@ -1,9 +1,12 @@
 // Estado e regras de uma sala. Sem rede e sem relógio: tudo entra por parâmetro.
 import { arrange, tidy, handPoints, problem } from '../public/rules.js';
+import { think } from './bot.js';
 
 export const MAX_PLAYERS = 8;
 export const HAND_SIZE = 9;
 const AWAY_MS = 20_000; // tempo de quem caiu da conexão
+const BOT_MS = 2200; // o robô "pensa" um pouco para dar para acompanhar
+const BOT_NAMES = ['Zé', 'Bia', 'Tonho', 'Lia', 'Chico', 'Nena', 'Juca'];
 
 export class GameError extends Error {}
 const fail = (msg) => { throw new GameError(msg); };
@@ -47,7 +50,7 @@ const say = (s, kind, id, n) => {
   s.event = { seq: ++s.seq, kind, name: byId(s, id)?.name, id, n };
 };
 export const hostId = (s, online) =>
-  (s.players.find((p) => online.has(p.id)) || s.players[0])?.id ?? null;
+  (s.players.find((p) => !p.bot && online.has(p.id)) || s.players.find((p) => !p.bot))?.id ?? null;
 
 export function join(s, token, rawName, online) {
   if (typeof token !== 'string' || token.length < 16 || token.length > 64) fail('Entrada inválida.');
@@ -59,7 +62,10 @@ export function join(s, token, rawName, online) {
   }
   if (!name) fail('Digite seu nome.');
   if (s.players.length >= MAX_PLAYERS) {
-    const gone = s.players.findIndex((q) => !online.has(q.id) && !(s.phase === 'playing' && q.in));
+    // Abre lugar tirando quem saiu do ar; fora da partida, um robô também cede a cadeira.
+    const free = (q) => !(s.phase === 'playing' && q.in);
+    let gone = s.players.findIndex((q) => !q.bot && !online.has(q.id) && free(q));
+    if (gone < 0) gone = s.players.findIndex((q) => q.bot && free(q));
     if (gone < 0) fail('A sala está cheia.');
     s.players.splice(gone, 1);
   }
@@ -67,6 +73,22 @@ export function join(s, token, rawName, online) {
   s.players.push(p);
   say(s, 'join', p.id);
   return p;
+}
+
+export function addBot(s, id, online) {
+  if (id !== hostId(s, online)) fail('Só quem criou a sala chama robôs.');
+  if (s.phase === 'playing') fail('A partida já começou.');
+  if (s.players.length >= MAX_PLAYERS) fail('A sala está cheia.');
+  const name = BOT_NAMES.find((n) => !s.players.some((p) => p.name === n)) ?? 'Robô';
+  const p = { id: s.nextId++, token: null, bot: true, name, wins: 0, points: 0, round: null, in: false, hand: [] };
+  s.players.push(p);
+  online.add(p.id);
+}
+
+export function removeBot(s, id, botId, online) {
+  if (id !== hostId(s, online)) fail('Só quem criou a sala tira robôs.');
+  if (s.phase === 'playing') fail('A partida já começou.');
+  s.players = s.players.filter((p) => !(p.bot && p.id === botId));
 }
 
 export function setOpts(s, id, o, online) {
@@ -123,6 +145,11 @@ function beginTurn(s, id, online, now) {
 export function syncClock(s, online, now) {
   if (s.phase !== 'playing' || online.size === 0) {
     s.deadline = null; // ninguém olhando: o jogo espera
+    s.short = false;
+    return;
+  }
+  if (byId(s, s.turn).bot) {
+    s.deadline ??= now + BOT_MS;
     s.short = false;
     return;
   }
@@ -239,9 +266,24 @@ export function pass(s, id, online, now) {
   say(s, 'pass', id);
 }
 
+function botTurn(s, p, online, now) {
+  let table = think(s.table, p.hand);
+  if (!table && s.stock.length) {
+    draw(s, p.id, online, now);
+    if (s.turn !== p.id) return;
+    table = think(s.table, p.hand);
+  }
+  if (table) commit(s, p.id, table, online, now);
+  else pass(s, p.id, online, now);
+}
+
 /** O tempo acabou: vale o que já estiver certo na mesa; senão, compra e passa. */
 export function timeout(s, online, now) {
   const id = s.turn;
+  if (byId(s, id).bot) {
+    botTurn(s, byId(s, id), online, now);
+    return;
+  }
   if (s.draft) {
     try {
       commit(s, id, s.draft, online, now);
@@ -266,7 +308,7 @@ export function leave(s, id, online, now) {
     p.in = false;
     s.passes = 0;
     const left = s.players.filter((q) => q.in);
-    if (left.length === 1) finish(s, left, 'alone');
+    if (left.length === 1 || left.every((q) => q.bot)) finish(s, left, 'alone');
     else if (s.turn === id) nextTurn(s, online, now);
   }
   if (s.starter === id) s.starter = s.players[(i - 1 + s.players.length) % s.players.length].id;
@@ -293,12 +335,13 @@ export function view(s, id, online, now) {
       points: p.points,
       round: p.round,
       in: p.in,
-      online: online.has(p.id),
+      bot: !!p.bot,
+      online: !!p.bot || online.has(p.id),
       count: p.hand.length - (p.id === s.turn ? fresh.length : 0),
     })),
     turn: s.turn,
     turnNo: s.turnNo,
-    left: s.deadline === null ? null : Math.max(0, s.deadline - now),
+    left: s.deadline === null || (s.phase === 'playing' && byId(s, s.turn).bot) ? null : Math.max(0, s.deadline - now),
     stock: s.stock.length,
     base: s.table,
     table,

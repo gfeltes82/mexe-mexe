@@ -4,6 +4,8 @@ import * as G from './game.js';
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const IDLE_MS = 24 * 60 * 60 * 1000; // sala parada some depois de um dia
 const MAX_MSG = 4096;
+const REACTIONS = 8;
+const REACT_MS = 1200;
 
 const randomCode = () =>
   [...crypto.getRandomValues(new Uint8Array(5))].map((b) => LETTERS[b % LETTERS.length]).join('');
@@ -31,6 +33,7 @@ export default {
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.reacted = new Map(); // id -> hora da última reação
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
       this.s = (await ctx.storage.get('state')) ?? null;
@@ -62,7 +65,10 @@ export class Room extends DurableObject {
   }
 
   online(except) {
-    return new Set(this.sockets(except).map(([, id]) => id));
+    // Robôs só contam enquanto há gente: sem ninguém, a partida espera.
+    const ids = new Set(this.sockets(except).map(([, id]) => id));
+    if (ids.size) for (const p of this.s.players) if (p.bot) ids.add(p.id);
+    return ids;
   }
 
   async save() {
@@ -94,7 +100,14 @@ export class Room extends DurableObject {
         G.syncClock(s, this.online(), now);
       } else {
         if (id === undefined) return;
-        const online = this.online();
+        if (m.type === 'react') {
+          if (!Number.isInteger(m.n) || m.n < 0 || m.n >= REACTIONS) return;
+          if (now - (this.reacted.get(id) ?? 0) < REACT_MS) return;
+          this.reacted.set(id, now);
+          for (const [other] of this.sockets()) other.send(JSON.stringify({ type: 'react', id, n: m.n }));
+          return;
+        }
+        let online = this.online();
         // Jogada que chegou depois da vez acabar não pode valer para a vez seguinte.
         const stale = ['draft', 'commit', 'draw', 'pass'].includes(m.type) && m.turnNo !== s.turnNo;
         if (stale) {
@@ -112,11 +125,14 @@ export class Room extends DurableObject {
         else if (m.type === 'pass') G.pass(s, id, online, now);
         else if (m.type === 'start') G.start(s, id, online, now);
         else if (m.type === 'opts') G.setOpts(s, id, m.opts, online);
-        else if (m.type === 'leave') {
-          online.delete(id);
+        else if (m.type === 'bot') {
+          if (m.remove !== undefined) G.removeBot(s, id, m.remove, online);
+          else G.addBot(s, id, online);
+        } else if (m.type === 'leave') {
           for (const [other, oid] of this.sockets()) {
             if (oid === id) { other.serializeAttachment(null); other.close(1000, 'Saiu'); }
           }
+          online = this.online();
           G.leave(s, id, online, now);
           G.syncClock(s, online, now);
         } else return;

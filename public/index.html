@@ -9,12 +9,18 @@
 <meta property="og:description" content="Abra o link, digite seu nome e entre na mesa.">
 <meta name="theme-color" content="#072b30">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='5' y='2' width='22' height='28' rx='5' fill='%23ffc52e'/><text x='16' y='23' font-size='20' text-anchor='middle' fill='%23d9203c'>♥</text></svg>">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mexe-Mexe">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main id="app"></main>
+<div id="react" role="group" aria-label="Reações"></div>
 <div id="banner" aria-hidden="true">Sua vez!</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <dialog id="help">
@@ -30,12 +36,20 @@
   <p><b>Pontos:</b> quem bate não soma nada. Os outros somam as cartas que ficaram na mão: curinga 20, Ás 15, Rei, Dama e Valete 10, e as demais o próprio número. O placar soma as partidas, e quem tem menos pontos está na frente.</p>
   <form method="dialog"><button class="main">Entendi</button></form>
 </dialog>
+<dialog id="ios">
+  <h2>Instalar no iPhone</h2>
+  <p>1. Abra este site no <b>Safari</b> e toque no botão <b>Compartilhar</b> (o quadrado com a seta para cima).</p>
+  <p>2. Escolha <b>Adicionar à Tela de Início</b> e confirme.</p>
+  <p>O jogo passa a abrir pelo ícone, em tela cheia. Para entrar numa sala por lá, digite o código.</p>
+  <form method="dialog"><button class="main">Entendi</button></form>
+</dialog>
 <dialog id="menu">
   <h2>Menu</h2>
   <div class="list">
     <button data-help>Como jogar</button>
     <button data-do="share">Convidar mais gente</button>
     <button data-sound></button>
+    <button data-install hidden>Instalar no celular</button>
     <button data-do="leave" class="danger">Sair da partida</button>
     <form method="dialog"><button class="main">Voltar ao jogo</button></form>
   </div>

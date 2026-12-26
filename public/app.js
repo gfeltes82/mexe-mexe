@@ -13,6 +13,7 @@ if (!token) {
   store.set('mm-token', token);
 }
 
+let solo = false; // criou a sala para jogar contra o computador
 let code = (new URLSearchParams(location.search).get('sala') || '').toUpperCase();
 let ws = null;
 let st = null; // último estado recebido
@@ -46,12 +47,16 @@ const still = (c, style = '') => card(c).replace(/ data-c="\d+"| aria-pressed="\
 for (const el of document.querySelectorAll('[data-ex]')) el.innerHTML = el.dataset.ex.split(',').map((c) => still(+c)).join('');
 
 const HUES = ['#ffd166', '#7bdff2', '#ff9f80', '#b8e986', '#f7aef8', '#9db4ff', '#ffe5b4', '#6ee7b7'];
-const avatar = (p, inner = '') => `<div class="av" style="--c:${HUES[p.id % 8]}">${esc([...p.name][0].toUpperCase())}${inner}</div>`;
+const avatar = (p, inner = '') => `<div class="av" style="--c:${HUES[p.id % 8]}">${p.bot ? ICON.bot : esc([...p.name][0].toUpperCase())}${inner}</div>`;
+const REACT = ['Boa! 👏', 'Anda logo! ⏰', 'Que sorte! 🍀', 'Quase! 😬', 'Não acredito! 😱', 'Kkkkk 😂', 'Vou bater! 😎', 'Desculpa aí 😅'];
 const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICON = {
   menu: svg('M4 7h16M4 12h16M4 17h16'),
   undo: svg('M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3'),
   sort: svg('M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4'),
+  bot: svg('M12 7V3M6 7h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM9 12v1M15 12v1M9.5 16h5'),
+  smile: svg('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.5M15 9.5v.5'),
+  phone: svg('M12 4v11M7 11l5 5 5-5M5 20h14'),
   share: svg('M12 15V3M7 8l5-5 5 5M5 13v7h14v-7'),
 };
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
@@ -86,9 +91,36 @@ function toast(msg) {
   toast.t = setTimeout(() => t.classList.remove('on'), 2600);
 }
 
+// ---------- instalar no celular ----------
+let prompter = null;
+const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const installed = matchMedia('(display-mode:standalone)').matches || navigator.standalone === true;
+const canInstall = () => !installed && (!!prompter || ios);
+const offerInstall = () => {
+  $('#menu [data-install]').hidden = !canInstall();
+  // o convite do navegador costuma chegar depois da tela de entrada
+  if (canInstall() && !st && $('.links') && !$('.links [data-install]')) {
+    $('.links').insertAdjacentHTML('beforeend', `<button type="button" class="quiet" data-install>${ICON.phone}Instalar</button>`);
+  }
+};
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompter = e; offerInstall(); });
+addEventListener('appinstalled', () => {
+  prompter = null;
+  for (const b of document.querySelectorAll('[data-install]')) b.hidden = true;
+  toast('Pronto! O jogo está na tela inicial.');
+});
+offerInstall();
+function install() {
+  if (!prompter) return $('#ios').showModal();
+  $('#menu').close();
+  prompter.prompt();
+  prompter = null; // só pode ser usado uma vez
+}
+
 // ---------- entrada ----------
 function door(msg) {
   const fan = [0, 14, 104, 41, 12]; // só enfeite
+  const back = /^[A-Z]{5}$/.test(store.get('mm-room') || '') && store.get('mm-room');
   app.innerHTML = `<div class="door"><div class="poster"><div class="fan">${fan.map((c, i) => still(c, `transform:rotate(${(i - 2) * 11}deg)`)).join('')}</div></div>
   <form class="panel"><h1>Mexe-Mexe</h1>
     ${msg ? `<div class="alert" role="alert">${esc(msg)}</div>` : ''}
@@ -97,8 +129,10 @@ function door(msg) {
     ${code
       ? '<button class="main">Entrar na mesa</button><button type="button" class="quiet" id="other">Criar outra sala</button>'
       : `<button class="main">Criar sala</button>
+        <button type="submit" id="solo">${ICON.bot}Jogar contra o computador</button>
+        ${back ? `<button type="button" id="back">Voltar para a sala ${esc(back)}</button>` : ''}
         <div class="row"><input type="text" id="code" maxlength="5" placeholder="Código da sala" aria-label="Código da sala" autocomplete="off"><button type="button" id="enter">Entrar</button></div>`}
-    <button type="button" class="quiet" data-help>Como jogar</button>
+    <div class="row links"><button type="button" class="quiet" data-help>Como jogar</button>${canInstall() ? `<button type="button" class="quiet" data-install>${ICON.phone}Instalar</button>` : ''}</div>
   </form></div>`;
   const named = () => {
     const n = $('#name').value.trim();
@@ -113,10 +147,11 @@ function door(msg) {
   };
   $('.panel').onsubmit = async (e) => {
     e.preventDefault();
-    if (!code && $('#code').value.trim()) return enter();
+    if (!code && $('#code').value.trim() && e.submitter?.id !== 'solo') return enter();
     if (!named()) return;
     if (code) return go(code);
-    const b = $('.panel .main');
+    solo = e.submitter?.id === 'solo';
+    const b = e.submitter ?? $('.panel .main');
     b.disabled = true;
     try {
       const r = await fetch('/api/rooms', { method: 'POST' });
@@ -128,6 +163,7 @@ function door(msg) {
     }
   };
   $('#enter')?.addEventListener('click', enter);
+  $('#back')?.addEventListener('click', () => { if (named()) go(back); });
   $('#other')?.addEventListener('click', home);
 }
 function home() {
@@ -152,7 +188,8 @@ function connect() {
     if (sock !== ws || e.data === 'pong') return;
     const m = JSON.parse(e.data);
     if (m.type === 'state') { retry = 0; store.set('mm-room', m.code); receive(m); }
-    else if (m.type === 'gone') { leaving = true; st = null; code = ''; history.replaceState(null, '', '/'); door('Essa sala não existe mais.'); }
+    else if (m.type === 'react') bubble(m);
+    else if (m.type === 'gone') { store.set('mm-room', ''); leaving = true; st = null; code = ''; history.replaceState(null, '', '/'); door('Essa sala não existe mais.'); }
     else if (m.type === 'error') {
       if (st) toast(m.msg);
       else { leaving = true; sock.close(); door(m.msg); }
@@ -182,6 +219,7 @@ function receive(m) {
   const keep = !m.sync && old && mine() && m.turn === m.me && m.turnNo === old.turnNo && old.sock === ws;
   st = m;
   st.sock = ws;
+  if (solo && m.phase === 'lobby') { solo = false; send({ type: 'bot' }); }
   if (!keep) { table = m.table.map((g) => [...g]); undo = []; }
   if (old?.turnNo !== m.turnNo || old?.phase !== m.phase) { sel.clear(); drag?.cancel(); }
   const have = new Set([...m.hand, ...table.flat()]);
@@ -189,6 +227,7 @@ function receive(m) {
   endsAt = m.left === null ? null : Date.now() + m.left;
   if (old?.turnNo !== m.turnNo || (m.left ?? 0) > clockFull) clockFull = Math.max(m.left ?? 1, 1);
   const started = mine() && !(old?.phase === 'playing' && old.turn === old.me);
+  if (!mine()) for (const a of $('#banner').getAnimations()) a.cancel();
   if (started) {
     navigator.vibrate?.(120);
     sound([523, 784]);
@@ -200,7 +239,6 @@ function receive(m) {
     }
   }
   if (m.phase === 'over' && old?.phase === 'playing') {
-    for (const a of $('#banner').getAnimations()) a.cancel();
     $('#toast').classList.remove('on');
     const won = m.winners.includes(m.me);
     sound(won ? [523, 659, 784, 1047] : [392, 330], 0.13);
@@ -211,6 +249,23 @@ function receive(m) {
   render();
   if (m.event && old && m.event.seq !== old.event?.seq && m.phase !== 'over') announce(m.event);
   if (m.phase === 'over' && old?.phase === 'playing') $('.board').scrollTop = 0;
+}
+// Balão que sai do avatar; fica fora da mesa para sobreviver aos redesenhos.
+function bubble({ id, n }) {
+  const seat = document.querySelector(`.seat[data-p="${id}"], .people [data-p="${id}"]`);
+  if (!seat || !REACT[n]) return;
+  const r = seat.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'bubble';
+  el.textContent = REACT[n];
+  document.body.append(el);
+  const w = el.offsetWidth;
+  const x = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+  el.style.left = `${x}px`;
+  el.style.top = `${r.bottom + 4}px`;
+  el.style.setProperty('--tip', `${Math.max(14, Math.min(w - 14, r.left + r.width / 2 - x))}px`);
+  sound([660, 880], 0.05, 0.05);
+  setTimeout(() => el.remove(), 2600);
 }
 function confetti() {
   const box = document.createElement('div');
@@ -308,6 +363,8 @@ const optsHtml = (host) => {
     <label class="check">Quem compra ainda pode jogar na mesma vez<input type="checkbox" id="o-draw" ${o.playAfterDraw ? 'checked' : ''}></label>
     <label class="check">Jogar com 4 curingas<input type="checkbox" id="o-jokers" ${o.jokers ? 'checked' : ''}></label></fieldset>`;
 };
+const botHtml = () => (st.host === st.me && st.players.length < 8
+  ? `<button data-do="bot">${ICON.bot}Chamar robô</button>` : '');
 const startHtml = (label) => {
   const host = st.players.find((p) => p.id === st.host);
   const n = st.players.filter((p) => p.online).length;
@@ -320,7 +377,8 @@ function lobby() {
   app.innerHTML = `<div class="panel lobby">
     <h1>Sala de espera</h1>
     <div class="ticket"><div><small>Código da sala</small><span class="code">${esc(st.code)}</span></div><button data-do="share">${ICON.share}Convidar</button></div>
-    <ul class="people">${st.players.map((p) => `<li class="${p.online ? '' : 'off'}">${avatar(p)}<div class="nm">${esc(p.name)}</div><i>${p.online ? (p.id === st.me ? 'você' : p.id === st.host ? 'comanda' : 'na mesa') : 'fora do ar'}</i></li>`).join('')}${'<li class="free"><div class="av">+</div><i>livre</i></li>'.repeat(free)}</ul>
+    <ul class="people">${st.players.map((p) => `<li class="${p.online ? '' : 'off'}" data-p="${p.id}">${avatar(p)}${p.bot && st.host === st.me ? `<button class="x" data-kick="${p.id}" aria-label="Tirar ${esc(p.name)}">×</button>` : ''}<div class="nm">${esc(p.name)}</div><i>${p.bot ? 'robô' : p.online ? (p.id === st.me ? 'você' : p.id === st.host ? 'comanda' : 'na mesa') : 'fora do ar'}</i></li>`).join('')}${'<li class="free"><div class="av">+</div><i>livre</i></li>'.repeat(free)}</ul>
+    ${botHtml()}
     ${optsHtml(st.host === st.me)}
     ${startHtml('Começar partida')}
     <div class="row"><button class="quiet" data-help>Como jogar</button><button class="quiet" data-do="leave">Sair da sala</button></div></div>`;
@@ -373,7 +431,7 @@ function gameHtml() {
       ${st.phase === 'playing' ? `<div class="acts ${put.length || undo.length ? 'busy' : ''}"><button data-do="sort">${ICON.sort}${sort === 'suit' ? 'Por valor' : 'Por naipe'}</button>${acts}</div>` : ''}</div>`;
   }
   return `<div class="game ${my ? 'mine' : ''}">
-    <header class="top"><div class="seats">${seats}</div><button data-menu aria-label="Menu">${ICON.menu}</button></header>
+    <header class="top"><div class="seats">${seats}</div><button data-react-open aria-label="Reagir">${ICON.smile}</button><button data-menu aria-label="Menu">${ICON.menu}</button></header>
     <section class="board">
       ${st.phase === 'over' ? overHtml() : ''}
       <div class="status"><h2>${title}</h2><div class="stock"><span id="secs"></span><i></i><span aria-label="${st.stock} cartas no monte">${st.stock}</span></div></div>
@@ -390,7 +448,7 @@ function overHtml() {
     <div><b>${p.id === st.me ? 'Você' : esc(p.name)}</b><small>${p.wins} ${p.wins === 1 ? 'vitória' : 'vitórias'}${p.round === null ? '' : ` · +${p.round} nesta partida`}</small></div>
     <strong>${p.points}<small>pontos</small></strong></li>`).join('');
   return `<div class="done"><h2>${esc(names.join(' e ') || 'Alguém')} ${names.length > 1 ? 'ganharam' : 'ganhou'}!</h2>
-    ${why ? `<p>${why}</p>` : ''}<ol>${score}</ol><p>Quem tem menos pontos está na frente.</p><div class="row">${startHtml('Jogar de novo')}<button data-do="share">Convidar</button></div></div>`;
+    ${why ? `<p>${why}</p>` : ''}<ol>${score}</ol><p>Quem tem menos pontos está na frente.</p><div class="row">${startHtml('Jogar de novo')}${botHtml()}<button data-do="share">Convidar</button></div></div>`;
 }
 
 function tick() {
@@ -436,6 +494,7 @@ function toggle(c) {
 }
 
 const acts = {
+  bot: () => send({ type: 'bot' }),
   start: () => send({ type: 'start' }),
   commit: () => move('commit', { table }),
   draw: () => { table = st.base; undo = []; sel.clear(); move('draw'); },
@@ -478,6 +537,7 @@ const acts = {
 };
 
 document.addEventListener('click', (e) => {
+  if (!e.target.closest('#react, [data-react-open]')) $('#react').classList.remove('on');
   const el = e.target.closest('button');
   if (!el) return;
   if ('sound' in el.dataset) {
@@ -486,6 +546,10 @@ document.addEventListener('click', (e) => {
     soundLabel();
     return sound([523]);
   }
+  if ('install' in el.dataset) return install();
+  if ('reactOpen' in el.dataset) return $('#react').classList.toggle('on');
+  if (el.dataset.react) { $('#react').classList.remove('on'); return send({ type: 'react', n: +el.dataset.react }); }
+  if (el.dataset.kick) return send({ type: 'bot', remove: +el.dataset.kick });
   if ('menu' in el.dataset) return $('#menu').showModal();
   if ('help' in el.dataset) { $('#help').showModal(); $('#help').scrollTop = 0; return; }
   if (!st) return;
@@ -594,6 +658,8 @@ document.addEventListener('pointerdown', (e) => {
 document.addEventListener('touchmove', (e) => { if (drag?.ready() && e.cancelable) e.preventDefault(); }, { passive: false });
 document.addEventListener('contextmenu', (e) => { if (e.target.closest('.game .card')) e.preventDefault(); });
 document.addEventListener('dragstart', (e) => e.preventDefault());
+
+$('#react').innerHTML = REACT.map((t, i) => `<button data-react="${i}">${t}</button>`).join('');
 
 // Recarregou a página no meio do jogo: volta direto para a mesa.
 if (code && !/^[A-Z]{5}$/.test(code)) code = '';

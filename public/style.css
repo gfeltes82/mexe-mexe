@@ -39,7 +39,7 @@ button svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke
 .av{--p:0;position:relative;flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--c);color:var(--ink);font-weight:700;font-size:18px}
 
 /* entrada */
-.door{min-height:100%;display:grid;grid-template-rows:minmax(190px,36vh) auto;background:radial-gradient(circle at 50% 18vh,#17686e,var(--deep) 75%)}
+.door{min-height:100%;display:grid;grid-template-rows:minmax(180px,30vh) auto;background:radial-gradient(circle at 50% 15vh,#17686e,var(--deep) 75%)}
 .poster{position:relative;display:grid;place-items:center;overflow:hidden}
 .poster::before{content:"";position:absolute;height:88%;aspect-ratio:1;border-radius:50%;background:var(--sun)}
 .fan{position:relative;display:flex;--w:clamp(80px,19vw,116px)}
@@ -171,3 +171,16 @@ dialog form button,dialog .list form button{width:100%;justify-content:center}
 @media(min-width:900px){.board{padding:18px 28px}.melds{gap:14px}.seats{gap:12px}.top{padding-inline:22px}.hand{padding-inline:28px}}
 @media(max-height:480px){:root{--w:42px}.hand .cards{--w:46px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.bits{display:none}}
+
+/* reações e robôs */
+#react{position:fixed;right:10px;top:calc(74px + env(safe-area-inset-top));z-index:12;display:none;grid-template-columns:1fr 1fr;gap:8px;width:min(340px,calc(100vw - 20px));padding:10px;border-radius:18px;background:#0b3a40;box-shadow:0 14px 40px #000a}
+#react.on{display:grid}
+#react button{padding:8px;font-size:15px}
+.bubble{position:fixed;z-index:14;pointer-events:none;background:#fff;color:var(--ink);font-weight:700;padding:9px 14px;border-radius:14px;white-space:nowrap;box-shadow:0 8px 22px #0007;animation:pop 2.6s ease-out forwards}
+.bubble::before{content:"";position:absolute;left:var(--tip);top:-7px;margin-left:-8px;border:8px solid #0000;border-top:0;border-bottom-color:#fff}
+@keyframes pop{0%{opacity:0;transform:scale(.6)}8%{opacity:1;transform:scale(1.06)}14%,88%{opacity:1;transform:none}100%{opacity:0}}
+.av svg{width:60%;height:60%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.people li{position:relative}
+.people .x{position:absolute;right:calc(50% - 44px);top:-10px;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;background:#fff;color:var(--ink);font-size:20px;line-height:1}
+.links{justify-content:center}
+[hidden]{display:none!important}
