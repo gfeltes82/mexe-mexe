@@ -83,6 +83,60 @@ function sound(notes, gap = 0.09, vol = 0.12) {
 const soundLabel = () => { $('[data-sound]').textContent = mute ? 'Som: desligado' : 'Som: ligado'; };
 soundLabel();
 
+// ---------- voz ----------
+// Usa a voz em português instalada no aparelho; prefere as mais naturais.
+const synth = window.speechSynthesis;
+let voiceOn = store.get('mm-voice') !== '0';
+let unlocked = false;
+let nagged = 0; // vez em que já apressou
+let turnAt = 0; // quando a minha vez começou
+const isPt = (v) => /^pt/i.test(v.lang);
+function pickVoice() {
+  const score = (v) => (/br/i.test(v.lang) ? 4 : 0) + (/natural|neural|enhanced|premium|aprimorad/i.test(v.name) ? 3 : 0)
+    + (/google|luciana|francisca|siri/i.test(v.name) ? 1 : 0);
+  return synth.getVoices().filter(isPt).sort((a, b) => score(b) - score(a))[0];
+}
+// Lista vazia pode ser só demora para carregar; com vozes e nenhuma em português, não dá.
+const canSpeak = () => !!synth && (!synth.getVoices().length || synth.getVoices().some(isPt));
+function speak(lines, wait = 0) {
+  clearTimeout(speak.t);
+  if (!voiceOn || !canSpeak()) return;
+  const me = st?.players.find((p) => p.id === st.me)?.name ?? '';
+  const name = me.replace(/[^\p{L}\p{N} ]/gu, ' ').trim();
+  const text = lines[Math.floor(Math.random() * lines.length)].replace('{nome}', name).replace(/^\W*, */, '');
+  speak.t = setTimeout(() => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'pt-BR';
+    const v = pickVoice();
+    if (v) u.voice = v;
+    u.rate = 1.05;
+    synth.cancel();
+    synth.speak(u);
+  }, wait);
+}
+const hush = () => { clearTimeout(speak.t); synth?.cancel(); };
+const SAY = {
+  turn: ['{nome}, sua vez!', '{nome}, é a sua vez de jogar!', '{nome}, pode jogar!', '{nome}, agora é com você!'],
+  hurry: ['Corre, {nome}, o tempo está acabando!', 'Anda logo, {nome}, faltam poucos segundos!'],
+  nag: ['{nome}, está todo mundo esperando você!', 'Vamos, {nome}, joga logo!'],
+  win: ['Parabéns, {nome}, você ganhou!'],
+};
+// O iPhone só libera a voz depois de um toque na tela.
+addEventListener('click', () => {
+  if (unlocked || !synth || !voiceOn) return;
+  unlocked = true;
+  const u = new SpeechSynthesisUtterance(' ');
+  u.volume = 0;
+  synth.speak(u);
+}, true);
+const voiceLabel = () => {
+  const b = $('[data-voice]');
+  b.disabled = !canSpeak();
+  b.textContent = !canSpeak() ? 'Voz: sem português neste aparelho' : voiceOn ? 'Voz: ligada' : 'Voz: desligada';
+};
+voiceLabel();
+synth?.addEventListener?.('voiceschanged', voiceLabel);
+
 function toast(msg) {
   const t = $('#toast');
   t.textContent = msg;
@@ -230,10 +284,13 @@ function receive(m) {
   endsAt = m.left === null ? null : Date.now() + m.left;
   if (old?.turnNo !== m.turnNo || (m.left ?? 0) > clockFull) clockFull = Math.max(m.left ?? 1, 1);
   const started = mine() && !(old?.phase === 'playing' && old.turn === old.me);
+  if (!mine() && old?.phase === 'playing' && old.turn === old.me) hush();
   if (!mine()) for (const a of $('#banner').getAnimations()) a.cancel();
   if (started) {
     navigator.vibrate?.(120);
     sound([523, 784]);
+    turnAt = Date.now();
+    speak(SAY.turn, 450);
     if (!calm.matches) {
       $('#banner').animate([
         { opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'scale(1)', offset: 0.2 },
@@ -245,6 +302,7 @@ function receive(m) {
     $('#toast').classList.remove('on');
     const won = m.winners.includes(m.me);
     sound(won ? [523, 659, 784, 1047] : [392, 330], 0.13);
+    if (won) speak(SAY.win, 700);
     if (won && !calm.matches) confetti();
   }
   if (m.phase !== 'playing' && m.phase !== 'over') $('#menu').close();
@@ -492,6 +550,11 @@ function tick() {
   if (!secs) return;
   const left = endsAt === null ? null : Math.max(0, endsAt - Date.now());
   const hurry = left !== null && left < 15000;
+  // Apressa uma vez por jogada: no fim do tempo ou, sem limite, depois de 40 segundos.
+  if (mine() && nagged !== st.turnNo && (left === null ? turnAt && Date.now() - turnAt > 40000 : hurry && left > 4000)) {
+    nagged = st.turnNo;
+    speak(left === null ? SAY.nag : SAY.hurry);
+  }
   secs.textContent = left === null ? '' : `${Math.ceil(left / 1000)}s`;
   secs.classList.toggle('hurry', hurry);
   now?.classList.toggle('hurry', hurry);
@@ -581,6 +644,12 @@ document.addEventListener('click', (e) => {
     store.set('mm-mute', mute ? '1' : '0');
     soundLabel();
     return sound([523]);
+  }
+  if ('voice' in el.dataset) {
+    voiceOn = !voiceOn;
+    store.set('mm-voice', voiceOn ? '1' : '0');
+    voiceLabel();
+    return voiceOn ? speak(SAY.turn) : hush();
   }
   if ('install' in el.dataset) return install();
   if ('reactOpen' in el.dataset) return $('#react').classList.toggle('on');
