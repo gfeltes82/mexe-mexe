@@ -116,10 +116,25 @@ function speak(lines, wait = 0) {
 }
 const hush = () => { clearTimeout(speak.t); synth?.cancel(); };
 const SAY = {
-  turn: ['{nome}, sua vez!', '{nome}, é a sua vez de jogar!', '{nome}, pode jogar!', '{nome}, agora é com você!'],
-  hurry: ['Corre, {nome}, o tempo está acabando!', 'Anda logo, {nome}, faltam poucos segundos!'],
-  nag: ['{nome}, está todo mundo esperando você!', 'Vamos, {nome}, joga logo!'],
-  win: ['Parabéns, {nome}, você ganhou!'],
+  turn: [
+    'Bah, {nome}, é a tua vez, tchê!',
+    'Te mexe, {nome}, que agora é contigo!',
+    'Ô {nome}, larga o mate e joga, tchê!',
+    'Vamos, {nome}, mostra a que veio, tchê!',
+    'Oigalê, {nome}, chegou a tua vez!',
+  ],
+  hurry: [
+    'Bah, {nome}, te apura, que o tempo está acabando!',
+    'Te apressa, {nome}, tchê! Faltam poucos segundos!',
+  ],
+  nag: [
+    'Mas bah, {nome}, está todo mundo te esperando, tchê!',
+    'Capaz, {nome}! Vai dormir em cima das cartas? Joga, tchê!',
+  ],
+  win: [
+    'Mas bah, tchê! {nome}, tu ganhou! Que barbaridade!',
+    'Tri legal, {nome}! Tu ganhou, tchê!',
+  ],
 };
 // O iPhone só libera a voz depois de um toque na tela.
 addEventListener('click', () => {
