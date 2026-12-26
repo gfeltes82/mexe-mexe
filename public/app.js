@@ -176,8 +176,16 @@ function announce(e) {
 }
 
 // ---------- telas ----------
+// Redesenhar entre apertar e soltar faria o toque se perder; espera soltar.
+let pressed = false, stale = false;
+const release = () => { pressed = false; if (stale) render(); };
+addEventListener('pointerdown', () => { pressed = true; }, true);
+addEventListener('click', () => { pressed = false; if (stale) setTimeout(render); }, true);
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => setTimeout(release, 60), true);
+
 function render() {
-  if (drag) { drag.stale = true; return; } // não troca a carta debaixo do dedo
+  if (pressed) { stale = true; return; }
+  stale = false;
   if (!st) return;
   const before = new Map([...document.querySelectorAll('.game [data-c]')].map((el) => [el.dataset.c, el.getBoundingClientRect()]));
   const scroll = [$('.board')?.scrollTop, $('.hand .cards')?.scrollTop, $('.seats')?.scrollLeft];
@@ -417,12 +425,12 @@ document.addEventListener('pointerdown', (e) => {
   const end = () => {
     clearTimeout(timer);
     ghost?.remove();
-    const was = drag?.on || drag?.stale;
+    const was = drag?.on;
     drag = null;
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
     document.removeEventListener('pointercancel', onCancel);
-    if (was) render();
+    if (was) { pressed = false; render(); }
   };
   const onUp = (ev) => {
     if (ev.pointerId !== e.pointerId) return;
