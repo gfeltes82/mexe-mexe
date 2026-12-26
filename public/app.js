@@ -65,7 +65,7 @@ const calm = matchMedia('(prefers-reduced-motion:reduce)');
 // ---------- sons ----------
 let audio = null, mute = store.get('mm-mute') === '1';
 addEventListener('pointerdown', () => {
-  try { audio ??= new AudioContext(); if (audio.state === 'suspended') audio.resume(); } catch { /* sem som */ }
+  try { audio ??= new AudioContext(); if (audio.state !== 'running') audio.resume(); loadClips(); } catch { /* sem som */ }
 }, true);
 function sound(notes, gap = 0.09, vol = 0.12) {
   if (mute || audio?.state !== 'running') return;
@@ -84,7 +84,30 @@ const soundLabel = () => { $('[data-sound]').textContent = mute ? 'Som: desligad
 soundLabel();
 
 // ---------- voz ----------
-// Usa a voz em português instalada no aparelho; prefere as mais naturais.
+// Primeiro as gravações de public/voz; se não carregarem, a voz em português do aparelho.
+const CLIPS = { turn: ['vez', 'contigo', 'mate'], hurry: ['apura'], nag: ['esperando'], win: ['ganhou'] };
+const clips = new Map(); // nome -> AudioBuffer
+let playing = null, lastClip = '';
+function loadClips() {
+  if (loadClips.done || !voiceOn) return;
+  loadClips.done = true;
+  for (const n of Object.values(CLIPS).flat()) {
+    fetch(`voz/${n}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+      .then((b) => audio.decodeAudioData(b)).then((b) => clips.set(n, b)).catch(() => { /* fica a voz do aparelho */ });
+  }
+}
+function playClip(kind) {
+  const ready = CLIPS[kind].filter((n) => clips.has(n));
+  if (!ready.length || audio?.state !== 'running') return false;
+  const fresh = ready.filter((n) => n !== lastClip);
+  const pool = fresh.length ? fresh : ready;
+  lastClip = pool[Math.floor(Math.random() * pool.length)];
+  playing = audio.createBufferSource();
+  playing.buffer = clips.get(lastClip);
+  playing.connect(audio.destination);
+  playing.start();
+  return true;
+}
 const synth = window.speechSynthesis;
 let voiceOn = store.get('mm-voice') !== '0';
 let unlocked = false;
@@ -98,23 +121,29 @@ function pickVoice() {
 }
 // Lista vazia pode ser só demora para carregar; com vozes e nenhuma em português, não dá.
 const canSpeak = () => !!synth && (!synth.getVoices().length || synth.getVoices().some(isPt));
-function speak(lines, wait = 0) {
-  clearTimeout(speak.t);
-  if (!voiceOn || !canSpeak()) return;
+function speak(kind, wait = 0) {
+  hush();
+  if (!voiceOn) return;
+  speak.t = setTimeout(() => playClip(kind) || robot(SAY[kind]), wait);
+}
+function robot(lines) {
+  if (!canSpeak()) return;
   const me = st?.players.find((p) => p.id === st.me)?.name ?? '';
   const name = me.replace(/[^\p{L}\p{N} ]/gu, ' ').trim();
   const text = lines[Math.floor(Math.random() * lines.length)].replace('{nome}', name).replace(/^\W*, */, '');
-  speak.t = setTimeout(() => {
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'pt-BR';
-    const v = pickVoice();
-    if (v) u.voice = v;
-    u.rate = 1.05;
-    synth.cancel();
-    synth.speak(u);
-  }, wait);
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'pt-BR';
+  const v = pickVoice();
+  if (v) u.voice = v;
+  u.rate = 1.05;
+  synth.speak(u);
 }
-const hush = () => { clearTimeout(speak.t); synth?.cancel(); };
+const hush = () => {
+  clearTimeout(speak.t);
+  synth?.cancel();
+  try { playing?.stop(); } catch { /* já acabou */ }
+  playing = null;
+};
 const SAY = {
   turn: [
     'Bah, {nome}, é a tua vez, tchê!',
@@ -145,12 +174,9 @@ addEventListener('click', () => {
   synth.speak(u);
 }, true);
 const voiceLabel = () => {
-  const b = $('[data-voice]');
-  b.disabled = !canSpeak();
-  b.textContent = !canSpeak() ? 'Voz: sem português neste aparelho' : voiceOn ? 'Voz: ligada' : 'Voz: desligada';
+  $('[data-voice]').textContent = voiceOn ? 'Voz: ligada' : 'Voz: desligada';
 };
 voiceLabel();
-synth?.addEventListener?.('voiceschanged', voiceLabel);
 
 function toast(msg) {
   const t = $('#toast');
@@ -305,7 +331,7 @@ function receive(m) {
     navigator.vibrate?.(120);
     sound([523, 784]);
     turnAt = Date.now();
-    speak(SAY.turn, 450);
+    speak('turn', 450);
     if (!calm.matches) {
       $('#banner').animate([
         { opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'scale(1)', offset: 0.2 },
@@ -317,7 +343,7 @@ function receive(m) {
     $('#toast').classList.remove('on');
     const won = m.winners.includes(m.me);
     sound(won ? [523, 659, 784, 1047] : [392, 330], 0.13);
-    if (won) speak(SAY.win, 700);
+    if (won) speak('win', 900);
     if (won && !calm.matches) confetti();
   }
   if (m.phase !== 'playing' && m.phase !== 'over') $('#menu').close();
@@ -568,7 +594,7 @@ function tick() {
   // Apressa uma vez por jogada: no fim do tempo ou, sem limite, depois de 40 segundos.
   if (mine() && nagged !== st.turnNo && (left === null ? turnAt && Date.now() - turnAt > 40000 : hurry && left > 4000)) {
     nagged = st.turnNo;
-    speak(left === null ? SAY.nag : SAY.hurry);
+    speak(left === null ? 'nag' : 'hurry');
   }
   secs.textContent = left === null ? '' : `${Math.ceil(left / 1000)}s`;
   secs.classList.toggle('hurry', hurry);
@@ -664,7 +690,8 @@ document.addEventListener('click', (e) => {
     voiceOn = !voiceOn;
     store.set('mm-voice', voiceOn ? '1' : '0');
     voiceLabel();
-    return voiceOn ? speak(SAY.turn) : hush();
+    if (audio) loadClips();
+    return voiceOn ? speak('turn', 300) : hush();
   }
   if ('install' in el.dataset) return install();
   if ('reactOpen' in el.dataset) return $('#react').classList.toggle('on');
