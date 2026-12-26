@@ -177,7 +177,8 @@ function announce(e) {
 
 // ---------- telas ----------
 function render() {
-  if (!st || drag?.on) return;
+  if (drag) { drag.stale = true; return; } // não troca a carta debaixo do dedo
+  if (!st) return;
   const before = new Map([...document.querySelectorAll('.game [data-c]')].map((el) => [el.dataset.c, el.getBoundingClientRect()]));
   const scroll = [$('.board')?.scrollTop, $('.hand .cards')?.scrollTop, $('.seats')?.scrollLeft];
   const focus = document.activeElement?.dataset?.c ?? null;
@@ -416,7 +417,7 @@ document.addEventListener('pointerdown', (e) => {
   const end = () => {
     clearTimeout(timer);
     ghost?.remove();
-    const was = drag?.on;
+    const was = drag?.on || drag?.stale;
     drag = null;
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
