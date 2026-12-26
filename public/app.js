@@ -178,13 +178,30 @@ function announce(e) {
 // ---------- telas ----------
 // Redesenhar entre apertar e soltar faria o toque se perder; espera soltar.
 let pressed = false, stale = false;
+// O mesmo vale para a rolagem com o dedo: trocar a mesa no meio cortaria o movimento.
+let touching = false, gliding = false, glideEnd = 0;
+const settle = () => {
+  clearTimeout(glideEnd);
+  glideEnd = setTimeout(() => {
+    if (touching) return;
+    gliding = false;
+    if (stale) render();
+  }, 160);
+};
+addEventListener('touchstart', () => { touching = true; }, { capture: true, passive: true });
+for (const t of ['touchend', 'touchcancel']) {
+  addEventListener(t, (e) => { touching = e.touches.length > 0; if (gliding) settle(); }, { capture: true, passive: true });
+}
+addEventListener('scroll', () => { if (gliding) settle(); }, true);
+addEventListener('pointercancel', (e) => { if (e.pointerType === 'touch') { gliding = true; settle(); } }, true);
 const release = () => { pressed = false; if (stale) render(); };
 addEventListener('pointerdown', () => { pressed = true; }, true);
-addEventListener('click', () => { pressed = false; if (stale) setTimeout(render); }, true);
+addEventListener('click', () => { pressed = gliding = false; if (stale) setTimeout(render); }, true);
 for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => setTimeout(release, 60), true);
 
-function render() {
-  if (pressed) { stale = true; return; }
+/** keep: carta que não pode sair do lugar na tela. show: carta que precisa ficar visível. */
+function render({ keep, show } = {}) {
+  if (pressed || gliding) { stale = true; return; }
   stale = false;
   if (!st) return;
   const before = new Map([...document.querySelectorAll('.game [data-c]')].map((el) => [el.dataset.c, el.getBoundingClientRect()]));
@@ -195,6 +212,11 @@ function render() {
   if (scroll[0]) $('.board').scrollTop = scroll[0];
   if (scroll[1] && $('.hand .cards')) $('.hand .cards').scrollTop = scroll[1];
   if (scroll[2]) $('.seats').scrollLeft = scroll[2];
+  const board = $('.board');
+  const pin = keep !== undefined && before.get(String(keep));
+  const pinned = pin && board.querySelector(`[data-c="${keep}"]`);
+  if (pinned) board.scrollTop += pinned.getBoundingClientRect().top - pin.top;
+  if (show !== undefined) board.querySelector(`[data-c="${show}"]`)?.closest('.meld').scrollIntoView({ block: 'nearest' });
   if (focus !== null) document.querySelector(`.game [data-c="${focus}"]`)?.focus({ preventScroll: true });
   tick();
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
@@ -276,14 +298,14 @@ function gameHtml() {
           : '<button class="main" data-do="pass">Passar a vez</button>'}`;
     foot = `<div class="hand ${hand.length > 14 ? 'many' : ''}" data-hand><div class="clock"><i></i></div>
       <div class="cards">${hand.map((c) => card(c, `${sel.has(c) ? 'sel' : ''} ${c === st.drew ? 'fresh' : ''}`)).join('')}</div>
-      ${st.phase === 'playing' ? `<div class="acts"><button data-do="sort">${sort === 'suit' ? 'Por valor' : 'Por naipe'}</button>${acts}</div>` : ''}</div>`;
+      ${st.phase === 'playing' ? `<div class="acts ${put.length || undo.length ? 'busy' : ''}"><button data-do="sort">${sort === 'suit' ? 'Por valor' : 'Por naipe'}</button>${acts}</div>` : ''}</div>`;
   }
   return `<div class="game">
     <header class="top"><div class="seats">${seats}</div><button data-help aria-label="Como jogar">?</button><button data-do="leave">Sair</button></header>
     <section class="board">
       ${st.phase === 'over' ? overHtml() : ''}
       <div class="status"><h2>${title}</h2><div class="stock"><span id="secs"></span><i></i><span aria-label="${st.stock} cartas no monte">${st.stock}</span></div></div>
-      <div class="melds">${melds}${my
+      <div class="melds ${my && sel.size ? 'picking' : ''}">${melds}${my
         ? `<button class="new" data-to="new" ${sel.size ? '' : 'disabled'}>Novo jogo</button>`
         : table.length ? '' : '<p class="empty">A mesa está vazia. A primeira trinca ou sequência aparece aqui.</p>'}</div>
     </section>${foot}</div>`;
@@ -312,12 +334,12 @@ setInterval(tick, 250);
 // ---------- mexer nas cartas ----------
 const handCards = () => new Set(st.hand);
 
-function change(next) {
+function change(next, where) {
   undo.push(table);
   table = next.filter((g) => g.length).map(tidy);
   sel.clear();
   move('draft', { table });
-  render();
+  render(where);
 }
 function moveTo(cards, to) {
   if (!mine() || !cards.length) return;
@@ -330,12 +352,13 @@ function moveTo(cards, to) {
   const next = table.map((g) => g.filter((c) => !set.has(c)));
   if (to === 'new') next.push(cards);
   else if (to !== 'hand') next[to].push(...cards);
-  change(next);
+  // Os botões "Pôr aqui" somem e a mesa encolhe: segura o jogo de destino onde estava.
+  change(next, to === 'hand' ? {} : { keep: to === 'new' ? undefined : table[to].find((c) => !set.has(c)), show: cards[0] });
 }
 function toggle(c) {
   if (!mine()) return;
   if (!sel.delete(c)) sel.add(c);
-  render();
+  render({ keep: c });
 }
 
 const acts = {
@@ -398,32 +421,64 @@ document.addEventListener('pointerdown', (e) => {
   const c = +el.dataset.c;
   const x0 = e.clientX, y0 = e.clientY;
   const hold = e.pointerType === 'touch' && !!el.closest('.board');
-  let ready = !hold, ghost = null, over = null;
-  const timer = hold && setTimeout(() => { ready = true; navigator.vibrate?.(15); }, 200);
+  let ready = !hold, ghost = null, over = null, last = e, frame = 0;
+  const lift = (on) => document.querySelector(`.game [data-c="${c}"]`)?.classList.toggle('lift', on);
+  const timer = hold && setTimeout(() => { ready = true; lift(true); navigator.vibrate?.(15); }, 180);
   const cards = () => (sel.has(c) ? [...sel] : [c]);
 
   const at = (ev) => {
     const t = document.elementFromPoint(ev.clientX, ev.clientY);
     return t?.closest('.meld') || t?.closest('.new') || t?.closest('[data-hand]') || (t?.closest('.board') ? $('.new') : null);
   };
+  const aim = () => {
+    const o = at(last);
+    if (o !== over) { over?.classList.remove('over'); o?.classList.add('over'); over = o; }
+  };
+  // Perto da borda de cima ou de baixo da mesa, ela rola sozinha; quanto mais perto, mais rápido.
+  const fixed = cards().some((k) => !st.hand.includes(k));
+  let entered = !!el.closest('.board'), then = 0;
+  const glide = (now) => {
+    frame = requestAnimationFrame(glide);
+    const dt = Math.min(40, now - (then || now));
+    then = now;
+    const board = $('.board'), r = board.getBoundingClientRect();
+    const zone = Math.min(80, r.height / 4), y = last.clientY;
+    if (y > r.top && y < r.bottom) entered = true;
+    let pull = 0;
+    if (entered && y < r.top + zone) pull = -Math.min(1, (r.top + zone - y) / zone);
+    // Sobre a mão só continua rolando se a carta é da mesa, que não pode voltar para lá.
+    else if (entered && y > r.bottom - zone && (y <= r.bottom || fixed)) pull = Math.min(1, (y - r.bottom + zone) / zone);
+    if (!pull) return;
+    board.scrollTop += Math.sign(pull) * Math.max(1, Math.abs(pull) * dt * 0.75);
+    aim();
+  };
   const onMove = (ev) => {
     if (ev.pointerId !== e.pointerId) return;
+    last = ev;
     if (!ghost) {
-      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 7) return;
+      if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < (hold ? 10 : 7)) return;
       if (!ready) return end(); // é rolagem
       drag.on = true;
       ghost = document.createElement('div');
       ghost.className = 'ghost';
       ghost.innerHTML = cards().map((k) => card(k)).join('');
       document.body.append(ghost);
+      const list = cards();
+      $('.melds').classList.add('picking');
+      for (const m of document.querySelectorAll('.meld')) {
+        const g = table[+m.dataset.g].filter((k) => !list.includes(k));
+        if (g.length && arrange([...g, ...list])) m.classList.add('fits');
+      }
+      frame = requestAnimationFrame(glide);
       for (const k of cards()) document.querySelector(`.game [data-c="${k}"]`)?.classList.add('held');
     }
     ghost.style.transform = `translate(${ev.clientX}px,${ev.clientY}px) translate(-24px,-70%)`;
-    const o = at(ev);
-    if (o !== over) { over?.classList.remove('over'); o?.classList.add('over'); over = o; }
+    aim();
   };
   const end = () => {
     clearTimeout(timer);
+    cancelAnimationFrame(frame);
+    lift(false);
     ghost?.remove();
     const was = drag?.on;
     drag = null;

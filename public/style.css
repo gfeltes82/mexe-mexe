@@ -48,7 +48,7 @@ legend{font-weight:700;padding:0;margin-bottom:8px}
 .seat b{font-size:18px}
 .seat.now{background:var(--table);color:var(--ink)}
 .top button{background:#ffffff1c;color:#fff;flex:none;padding:8px 12px}
-.board{overflow-y:auto;padding:12px;background:var(--table);display:flex;flex-direction:column;gap:12px}
+.board{overflow-y:auto;overscroll-behavior:contain;overflow-anchor:none;padding:12px;background:var(--table);display:flex;flex-direction:column;gap:12px}
 .status{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}
 .status h2{font-size:clamp(21px,5.4vw,30px)}
 .stock{flex:none;display:flex;align-items:center;gap:8px;font-weight:700}
@@ -66,6 +66,9 @@ legend{font-weight:700;padding:0;margin-bottom:8px}
 .meld.fits>button{background:var(--go);color:#fff}
 .new{min-height:calc(var(--w)*1.42 + 16px);min-width:110px;border:2px dashed var(--ink);border-radius:12px;background:none}
 .new:not(:disabled){background:#fff3cf}
+/* no celular, o destino "Novo jogo" acompanha a tela enquanto há carta escolhida */
+@media(max-width:700px){.picking .new{position:sticky;bottom:4px;z-index:3;width:100%;min-height:54px;font-weight:700;background:#fff3cf;opacity:1}
+.acts.busy{flex-wrap:nowrap}.acts.busy button{padding:8px 10px;font-size:15px}.acts.busy [data-do=sort]{display:none}.acts.busy .main{flex:1}}
 .empty{margin:auto;text-align:center;max-width:32ch}
 
 .card{position:relative;flex:none;width:var(--w);height:calc(var(--w)*1.42);border-radius:calc(var(--w)*.13);background:var(--card);color:var(--black);box-shadow:0 0 0 1px #2b140838,-1px 2px 0 #2b140830;cursor:pointer;padding:0;min-height:0;font-weight:700;display:block;text-align:left}
@@ -76,6 +79,7 @@ legend{font-weight:700;padding:0;margin-bottom:8px}
 .card.fresh{background:#d9f3e6}
 .card.sel{transform:translateY(-9px);box-shadow:0 0 0 3px #1b4fd1}
 .card.held{opacity:.3}
+.card.lift{transform:translateY(-6px) scale(1.08);box-shadow:0 8px 14px #0005;z-index:2}
 .ghost{position:fixed;left:0;top:0;z-index:9;pointer-events:none;display:flex}
 .ghost .card+.card{margin-left:calc(var(--w)*-.5)}
 .ghost .card{box-shadow:0 8px 14px #0005}
