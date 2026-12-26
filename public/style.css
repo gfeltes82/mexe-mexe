@@ -20,7 +20,7 @@ button svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke
 
 /* cartas */
 .card,.card:active{position:relative;flex:none;width:var(--w);height:calc(var(--w)*1.42);border-radius:calc(var(--w)*.15);background:var(--card);color:var(--black);box-shadow:0 0 0 1px #0a1e2222,0 2px 5px #0003;cursor:pointer;padding:0;min-height:0;font-weight:700;display:block;text-align:left}
-.card{transition:transform .13s ease-out,box-shadow .13s}
+.card{transition:transform .13s ease-out,translate .13s ease-out,box-shadow .13s}
 .card:active{transform:none}
 .card.red{color:var(--red)}
 .card span{position:absolute;left:8%;top:6%;font-size:calc(var(--w)*.37);line-height:.95;letter-spacing:-.07em;text-align:center}
@@ -30,6 +30,8 @@ button svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke
 .card.fresh::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 3px var(--ok)}
 .card.sel,.card.sel:active{transform:translateY(-10px);box-shadow:0 0 0 3px var(--sun),0 8px 14px #0005}
 .card.held{opacity:.3}
+.card.nudge-l{translate:-9px 0}
+.card.nudge-r{translate:11px 0}
 .card.lift{transform:translateY(-6px) scale(1.08);box-shadow:0 10px 18px #0007;z-index:2}
 .ghost{position:fixed;left:0;top:0;z-index:9;pointer-events:none;display:flex}
 .ghost .card+.card{margin-left:calc(var(--w)*-.5)}

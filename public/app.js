@@ -20,7 +20,8 @@ let st = null; // último estado recebido
 let table = []; // mesa como eu estou vendo (e mexendo, se for minha vez)
 let undo = [];
 let sel = new Set();
-let sort = store.get('mm-sort') || 'suit';
+let sort = store.get('mm-sort') || 'suit'; // suit | rank | own (a ordem que a pessoa montou)
+let order = []; // ordem própria das cartas da mão
 let endsAt = null;
 let clockFull = 1;
 let retry = 0;
@@ -221,7 +222,9 @@ function receive(m) {
   st.sock = ws;
   if (solo && m.phase === 'lobby') { solo = false; send({ type: 'bot' }); }
   if (!keep) { table = m.table.map((g) => [...g]); undo = []; }
-  if (old?.turnNo !== m.turnNo || old?.phase !== m.phase) { sel.clear(); drag?.cancel(); }
+  syncOrder();
+  // Quem só arruma a própria mão não é interrompido quando a vez muda.
+  if (old?.turnNo !== m.turnNo || old?.phase !== m.phase) { sel.clear(); if (!drag?.tidy) drag?.cancel(); }
   const have = new Set([...m.hand, ...table.flat()]);
   sel = new Set([...sel].filter((c) => have.has(c)));
   endsAt = m.left === null ? null : Date.now() + m.left;
@@ -386,8 +389,41 @@ function lobby() {
 
 const inHand = () => {
   const on = new Set(table.flat());
-  return st.hand.filter((c) => !on.has(c)).sort(sort === 'suit' ? bySuit : byRank);
+  const cmp = { suit: bySuit, rank: byRank, own: (a, b) => order.indexOf(a) - order.indexOf(b) }[sort] ?? bySuit;
+  return st.hand.filter((c) => !on.has(c)).sort(cmp);
 };
+const saveOrder = () => {
+  store.set('mm-sort', sort);
+  store.set('mm-order', JSON.stringify({ code, order }));
+};
+/** Mantém a ordem própria em dia: tira o que saiu da mão e põe carta nova no fim. */
+function syncOrder() {
+  if (!order.length) {
+    try {
+      const saved = JSON.parse(store.get('mm-order'));
+      if (saved?.code === st.code && Array.isArray(saved.order)) order = saved.order;
+    } catch { /* nada guardado */ }
+  }
+  const known = order.filter((c) => st.hand.includes(c));
+  // Mão toda nova (outra partida): começa separada por naipe.
+  order = known.length ? [...known, ...st.hand.filter((c) => !known.includes(c))] : [...st.hand].sort(bySuit);
+  saveOrder();
+}
+/** Põe as cartas antes de uma outra da mão (ou no fim) e passa a usar a ordem própria. */
+function reorder(cards, before) {
+  const shown = inHand();
+  const rest = shown.filter((c) => !cards.includes(c));
+  const at = before === undefined ? rest.length : rest.indexOf(before);
+  const next = [...rest.slice(0, at), ...shown.filter((c) => cards.includes(c)), ...rest.slice(at)];
+  if (next.every((c, i) => c === shown[i])) return;
+  order = [...next, ...st.hand.filter((c) => !next.includes(c))];
+  sort = 'own';
+  sel.clear();
+  saveOrder();
+  render();
+}
+const nextSort = () => ({ suit: 'rank', rank: 'own', own: 'suit' }[sort] ?? 'suit');
+const SORTS = { suit: 'Por naipe', rank: 'Por valor', own: 'Minha ordem' };
 const placed = () => { const h = new Set(st.hand); return table.flat().filter((c) => h.has(c)); };
 
 function gameHtml() {
@@ -409,7 +445,7 @@ function gameHtml() {
     const target = my && sel.size && ![...sel].every((c) => g.includes(c));
     const fits = target && arrange([...g.filter((c) => !sel.has(c)), ...sel]);
     return `<div class="meld ${ok ? '' : 'bad'} ${fits ? 'fits' : ''} ${g.length > 8 ? 'long' : ''}" data-g="${i}"><div class="cards">${g
-      .map((c) => card(c, `${sel.has(c) ? 'sel' : ''} ${fresh.has(c) ? 'fresh' : ''}`)).join('')}</div>${ok ? '' : '<small>${problem(g)}</small>'}${target ? `<button data-to="${i}">Pôr aqui</button>` : ''}</div>`;
+      .map((c) => card(c, `${sel.has(c) ? 'sel' : ''} ${fresh.has(c) ? 'fresh' : ''}`)).join('')}</div>${ok ? '' : `<small>${problem(g)}</small>`}${target ? `<button data-to="${i}">Pôr aqui</button>` : ''}</div>`;
   }).join('');
 
   let foot;
@@ -428,7 +464,7 @@ function gameHtml() {
     foot = `<div class="hand ${rows > 1 ? 'two' : ''}" data-hand>
       <div class="cards">${Array.from({ length: rows }, (_, r) => `<div class="line" style="--n:${Math.max(2, per)}">${hand.slice(r * per, r * per + per)
         .map((c) => card(c, `${sel.has(c) ? 'sel' : ''} ${c === st.drew ? 'fresh' : ''}`)).join('')}</div>`).join('')}</div>
-      ${st.phase === 'playing' ? `<div class="acts ${put.length || undo.length ? 'busy' : ''}"><button data-do="sort">${ICON.sort}${sort === 'suit' ? 'Por valor' : 'Por naipe'}</button>${acts}</div>` : ''}</div>`;
+      ${st.phase === 'playing' ? `<div class="acts ${put.length || undo.length ? 'busy' : ''}"><button data-do="sort">${ICON.sort}${SORTS[nextSort()]}</button>${acts}</div>` : ''}</div>`;
   }
   return `<div class="game ${my ? 'mine' : ''}">
     <header class="top"><div class="seats">${seats}</div><button data-react-open aria-label="Reagir">${ICON.smile}</button><button data-menu aria-label="Menu">${ICON.menu}</button></header>
@@ -507,7 +543,7 @@ const acts = {
     render();
   },
   reset() { change(st.base); undo = []; render(); },
-  sort() { sort = sort === 'suit' ? 'rank' : 'suit'; store.set('mm-sort', sort); render(); },
+  sort() { sort = nextSort(); saveOrder(); render(); },
   leave() {
     if (st.phase === 'playing' && !acts.leave.sure) {
       acts.leave.sure = true;
@@ -566,7 +602,9 @@ document.addEventListener('change', (e) => {
 // senão não daria para rolar a mesa com o dedo.
 document.addEventListener('pointerdown', (e) => {
   const el = e.target.closest('.game [data-c]');
-  if (!el || !mine() || drag || e.button) return;
+  if (!el || drag || e.button) return;
+  const tidying = !mine(); // fora da vez só dá para arrumar a mão
+  if (tidying && !(st?.phase === 'playing' && el.closest('.hand'))) return;
   const c = +el.dataset.c;
   const x0 = e.clientX, y0 = e.clientY;
   const hold = e.pointerType === 'touch' && !!el.closest('.board');
@@ -575,12 +613,32 @@ document.addEventListener('pointerdown', (e) => {
   const timer = hold && setTimeout(() => { ready = true; lift(true); navigator.vibrate?.(15); }, 180);
   const cards = () => (sel.has(c) ? [...sel] : [c]);
 
+  // Onde cada carta da mão está no começo do arrasto, para saber em que vão soltar.
+  const slots = [...document.querySelectorAll('.hand .line')].map((line) => {
+    const els = [...line.children].filter((k) => !cards().includes(+k.dataset.c));
+    const boxes = els.map((k) => k.getBoundingClientRect());
+    return { bottom: line.getBoundingClientRect().bottom, els, mid: boxes.map((b, i) => b.left + Math.min(b.width, (boxes[i + 1]?.left ?? Infinity) - b.left) / 2) };
+  });
+  const gap = (ev) => {
+    const row = slots.find((s) => ev.clientY < s.bottom + 4) ?? slots.at(-1);
+    if (!row) return {};
+    const i = row.mid.filter((x) => x < ev.clientX).length;
+    const later = slots.slice(slots.indexOf(row) + 1).flatMap((s) => s.els);
+    return { left: row.els[i - 1], right: row.els[i], next: row.els[i] ?? later[0] };
+  };
+  const nudge = (g) => {
+    for (const k of document.querySelectorAll('.nudge-l,.nudge-r')) k.classList.remove('nudge-l', 'nudge-r');
+    g?.left?.classList.add('nudge-l');
+    g?.right?.classList.add('nudge-r');
+  };
   const at = (ev) => {
     const t = document.elementFromPoint(ev.clientX, ev.clientY);
+    if (tidying) return t?.closest('[data-hand]');
     return t?.closest('.meld') || t?.closest('.new') || t?.closest('[data-hand]') || (t?.closest('.board') ? $('.new') : null);
   };
   const aim = () => {
     const o = at(last);
+    nudge(o && 'hand' in o.dataset && !fixed ? gap(last) : null);
     if (o !== over) { over?.classList.remove('over'); o?.classList.add('over'); over = o; }
   };
   // Perto da borda de cima ou de baixo da mesa, ela rola sozinha; quanto mais perto, mais rápido.
@@ -590,6 +648,7 @@ document.addEventListener('pointerdown', (e) => {
     frame = requestAnimationFrame(glide);
     const dt = Math.min(40, now - (then || now));
     then = now;
+    if (tidying) return;
     const board = $('.board'), r = board.getBoundingClientRect();
     const zone = Math.min(80, r.height / 4), y = last.clientY;
     if (y > r.top && y < r.bottom) entered = true;
@@ -613,8 +672,8 @@ document.addEventListener('pointerdown', (e) => {
       ghost.innerHTML = cards().map((k) => card(k)).join('');
       document.body.append(ghost);
       const list = cards();
-      $('.melds').classList.add('picking');
-      for (const m of document.querySelectorAll('.meld')) {
+      if (!tidying) $('.melds').classList.add('picking');
+      if (!tidying) for (const m of document.querySelectorAll('.meld')) {
         const g = table[+m.dataset.g].filter((k) => !list.includes(k));
         const home = list.every((k) => table[+m.dataset.g].includes(k));
         if (!home && g.length && arrange([...g, ...list])) m.classList.add('fits');
@@ -645,12 +704,19 @@ document.addEventListener('pointerdown', (e) => {
     addEventListener('click', eat, { capture: true, once: true });
     setTimeout(() => removeEventListener('click', eat, true), 0);
     const o = at(ev), list = cards();
+    const next = gap(ev).next;
     end();
     if (!o) return;
+    if ('hand' in o.dataset && !fixed) {
+      const back = list.some((k) => table.flat().includes(k));
+      if (back) moveTo(list, 'hand');
+      if (!back || sort === 'own') reorder(list, next && +next.dataset.c);
+      return;
+    }
     moveTo(list, 'hand' in o.dataset ? 'hand' : o.dataset.g !== undefined ? +o.dataset.g : 'new');
   };
   const onCancel = (ev) => { if (ev.pointerId === e.pointerId) end(); };
-  drag = { on: false, ready: () => ready, cancel: end };
+  drag = { on: false, tidy: tidying, ready: () => ready, cancel: end };
   document.addEventListener('pointermove', onMove);
   document.addEventListener('pointerup', onUp);
   document.addEventListener('pointercancel', onCancel);
