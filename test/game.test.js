@@ -12,8 +12,8 @@ const T1 = 'a'.repeat(20), T2 = 'b'.repeat(20), T3 = 'c'.repeat(20);
 test('trincas e sequências', () => {
   const ok = ['7s 7h 7c', '7s 7h 7c 7d', '3h 4h 5h', 'As 2s 3s', 'Qs Ks As', '5h 3h 4h',
     'As 2s 3s 4s 5s 6s 7s 8s 9s Ts Js Qs Ks', '7s 7h *', '3h * 5h', 'Qs Ks *', 'Ks As *',
-    '7s 7h 7h\'', '7s 7h 7c 7d 7s\'', '7s 7h 7c 7d *', '7s 7h 7c 7d 7s\' 7h\' 7c\' 7d\''];
-  const no = ['7s 7h', '7s 7h 8c', '3h 4h 5s', '3h 4h 6h', 'Ks As 2s',
+    '7s 7h 7c 7c\'', '7s 7s\' 7h *', '7s * *', '7s 7h 7c 7d 7s\'', '7s 7h 7c 7d *', '7s 7h 7c 7d 7s\' 7h\' 7c\' 7d\''];
+  const no = ['7s 7h', '7s 7h 8c', '7s 7h 7h\'', '7s 7s\' 7h 7h\'', '7s 7s\' *', '3h 4h 5s', '3h 4h 6h', 'Ks As 2s',
     '3h 3h\' 4h', '3h * 6h',
     '7s 7h 7c 7d 7s\' 7h\' 7c\' 7d\' *'];
   for (const t of ok) assert.ok(arrange(g(t)), t);
@@ -156,4 +156,19 @@ test('monte vazio: empate em cartas decide nos pontos', () => {
   G.pass(s, cur().id, on, 0);
   assert.deepEqual(s.winners, [2]);
   assert.deepEqual(s.players.map((p) => p.points), [10, 3]);
+});
+
+test('mexer não pode deixar a trinca com menos de 3 naipes', () => {
+  const { s, on, cur } = game();
+  const p = cur();
+  s.table = [g("7s 7h 7h' 7c"), g('8c 9c Tc')];
+  p.hand = g('Jc 2d');
+  // tira o 7 de paus da trinca para a sequência: sobram só espadas e copas
+  assert.throws(() => G.commit(s, p.id, [g("7s 7h 7h'"), g('7c 8c 9c Tc Jc')], on, 0), /3 naipes/);
+  assert.equal(p.hand.length, 2);
+  // tirar o repetido pode
+  s.table = [g("7s 7h 7h' 7c"), g('8h 9h Th')];
+  p.hand = g('Jh 2d');
+  G.commit(s, p.id, [g('7s 7h 7c'), g("7h' 8h 9h Th Jh")], on, 0);
+  assert.deepEqual(p.hand, g('2d'));
 });

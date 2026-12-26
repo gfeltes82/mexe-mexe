@@ -1,4 +1,4 @@
-import { arrange, tidy, bySuit, byRank, isJoker, rankOf, suitOf } from './rules.js';
+import { arrange, problem, tidy, bySuit, byRank, isJoker, rankOf, suitOf } from './rules.js';
 
 const $ = (q) => document.querySelector(q);
 const app = $('#app');
@@ -260,7 +260,7 @@ function gameHtml() {
     const target = my && sel.size && !g.every((c) => sel.has(c));
     const fits = target && arrange([...g.filter((c) => !sel.has(c)), ...sel]);
     return `<div class="meld ${ok ? '' : 'bad'} ${fits ? 'fits' : ''} ${g.length > 8 ? 'long' : ''}" data-g="${i}"><div class="cards">${g
-      .map((c) => card(c, `${sel.has(c) ? 'sel' : ''} ${fresh.has(c) ? 'fresh' : ''}`)).join('')}</div>${ok ? '' : '<small>Incompleto</small>'}${target ? `<button data-to="${i}">Pôr aqui</button>` : ''}</div>`;
+      .map((c) => card(c, `${sel.has(c) ? 'sel' : ''} ${fresh.has(c) ? 'fresh' : ''}`)).join('')}</div>${ok ? '' : '<small>${problem(g)}</small>'}${target ? `<button data-to="${i}">Pôr aqui</button>` : ''}</div>`;
   }).join('');
 
   let foot;
@@ -270,7 +270,7 @@ function gameHtml() {
     const acts = !my ? '' : `
       ${put.length || undo.length ? '<button data-do="undo">Desfazer</button><button data-do="reset">Voltar tudo</button>' : ''}
       ${put.length
-        ? `<button class="main" data-do="commit" ${bad ? 'disabled' : ''}>${bad ? 'Tem jogo incompleto' : hand.length ? 'Confirmar jogada' : 'Bater!'}</button>`
+        ? `<button class="main" data-do="commit" ${bad ? 'disabled' : ''}>${bad ? table.some((g) => problem(g) === 'Precisa de 3 naipes') ? 'Trinca sem 3 naipes' : 'Tem jogo incompleto' : hand.length ? 'Confirmar jogada' : 'Bater!'}</button>`
         : draws
           ? `<button class="main" data-do="draw">${st.opts.playAfterDraw ? 'Comprar carta' : 'Comprar e passar'}</button>`
           : '<button class="main" data-do="pass">Passar a vez</button>'}`;

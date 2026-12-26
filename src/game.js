@@ -1,5 +1,5 @@
 // Estado e regras de uma sala. Sem rede e sem relógio: tudo entra por parâmetro.
-import { arrange, tidy, handPoints } from '../public/rules.js';
+import { arrange, tidy, handPoints, problem } from '../public/rules.js';
 
 export const MAX_PLAYERS = 8;
 export const HAND_SIZE = 9;
@@ -189,7 +189,12 @@ export function commit(s, id, table, online, now) {
   const played = checkCards(s, p, table);
   if (!played.length) fail('Baixe pelo menos uma carta da sua mão.');
   const done = table.map(arrange);
-  if (done.includes(null)) fail('Tem jogo incompleto na mesa.');
+  const bad = table.find((g) => !arrange(g));
+  if (bad) {
+    fail(problem(bad) === 'Incompleto'
+      ? 'Tem jogo incompleto na mesa.'
+      : 'Jogada ilegal: a trinca precisa de 3 naipes diferentes.');
+  }
   s.table = done;
   s.last = played;
   s.passes = 0;

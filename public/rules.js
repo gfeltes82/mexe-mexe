@@ -17,6 +17,8 @@ export const handPoints = (hand) => hand.reduce((n, c) => n + points(c), 0);
 function arrangeSet(cards, jokers) {
   if (cards.length + jokers.length > 8) return null; // só existem 8 de cada valor
   if (cards.some((c) => rankOf(c) !== rankOf(cards[0]))) return null;
+  // Sempre 3 naipes diferentes; o curinga conta como um naipe que falta. Repetidos só além disso.
+  if (new Set(cards.map(suitOf)).size + jokers.length < 3) return null;
   return [...cards.sort((a, b) => suitOf(a) - suitOf(b)), ...jokers];
 }
 
@@ -53,6 +55,14 @@ export function arrange(group) {
     arrangeRun(cards, jokers, false) ||
     arrangeRun(cards, jokers, true)
   );
+}
+
+/** Por que o grupo não vale, para mostrar na tela. */
+export function problem(group) {
+  if (arrange(group)) return null;
+  const cards = group.filter((c) => !isJoker(c));
+  const sameRank = cards.length && cards.every((c) => rankOf(c) === rankOf(cards[0]));
+  return group.length >= 3 && group.length <= 8 && sameRank ? 'Precisa de 3 naipes' : 'Incompleto';
 }
 
 export const bySuit = (a, b) =>
