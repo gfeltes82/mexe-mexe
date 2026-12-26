@@ -291,10 +291,10 @@ function gameHtml() {
 
 function overHtml() {
   const names = st.players.filter((p) => st.winners.includes(p.id)).map((p) => (p.id === st.me ? 'Você' : p.name));
-  const why = { stuck: 'O monte acabou e ninguém tinha jogo. Ganha quem ficou com menos cartas.', alone: 'Todo mundo saiu da mesa.' }[st.event?.kind];
-  const score = [...st.players].sort((a, b) => b.wins - a.wins).map((p) => `${esc(p.name)} ${p.wins}`).join(' · ');
+  const why = { stuck: 'O monte acabou e ninguém tinha jogo. Ganha quem ficou com menos cartas; no empate, menos pontos.', alone: 'Todo mundo saiu da mesa.' }[st.event?.kind];
+  const score = [...st.players].sort((a, b) => a.points - b.points).map((p) => `<tr><td>${esc(p.name)}</td><td>${p.round === null ? '–' : '+' + p.round}</td><td>${p.points}</td><td>${p.wins}</td></tr>`).join('');
   return `<div class="done"><h2>${esc(names.join(' e ') || 'Alguém')} ${names.length > 1 ? 'ganharam' : 'ganhou'}!</h2>
-    ${why ? `<p>${why}</p>` : ''}<p>Vitórias: ${score}</p><div class="row">${startHtml('Jogar de novo')}<button data-do="share">Convidar</button></div></div>`;
+    ${why ? `<p>${why}</p>` : ''}<table><thead><tr><th>Placar</th><th>Partida</th><th>Total</th><th>Vitórias</th></tr></thead><tbody>${score}</tbody></table><p>Quanto menos pontos, melhor.</p><div class="row">${startHtml('Jogar de novo')}<button data-do="share">Convidar</button></div></div>`;
 }
 
 function tick() {

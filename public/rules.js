@@ -6,10 +6,17 @@ export const isJoker = (c) => c >= 104;
 export const rankOf = (c) => c % 13; // 0 = Ás, 12 = Rei
 export const suitOf = (c) => Math.floor(c / 13) % 4; // 0 ♠, 1 ♥, 2 ♣, 3 ♦
 
+/** Pontos de uma carta que sobrou na mão. */
+export function points(c) {
+  if (isJoker(c)) return 20;
+  const r = rankOf(c);
+  return r === 0 ? 15 : r >= 10 ? 10 : r + 1;
+}
+export const handPoints = (hand) => hand.reduce((n, c) => n + points(c), 0);
+
 function arrangeSet(cards, jokers) {
-  if (cards.length + jokers.length > 4) return null;
+  if (cards.length + jokers.length > 8) return null; // só existem 8 de cada valor
   if (cards.some((c) => rankOf(c) !== rankOf(cards[0]))) return null;
-  if (new Set(cards.map(suitOf)).size !== cards.length) return null;
   return [...cards.sort((a, b) => suitOf(a) - suitOf(b)), ...jokers];
 }
 

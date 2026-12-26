@@ -94,6 +94,10 @@ legend{font-weight:700;padding:0;margin-bottom:8px}
 .done{background:var(--rail);color:#fff;border-radius:14px;padding:22px;display:grid;gap:12px;justify-items:start}
 .done h2{font-size:clamp(30px,8vw,44px)}
 .done p{margin:0}
+.done table{width:100%;max-width:520px;border-collapse:collapse}
+.done th,.done td{padding:7px 4px;text-align:right;border-bottom:1px solid #ffffff33;font-variant-numeric:tabular-nums}
+.done th:first-child,.done td:first-child{text-align:left}
+.done td:nth-child(3){font-weight:700}
 .done .main{background:var(--table);color:var(--ink)}
 
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:var(--ink);color:#fff;padding:10px 18px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none;z-index:20;max-width:90vw;text-align:center}

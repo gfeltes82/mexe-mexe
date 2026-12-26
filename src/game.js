@@ -1,5 +1,5 @@
 // Estado e regras de uma sala. Sem rede e sem relógio: tudo entra por parâmetro.
-import { arrange, tidy } from '../public/rules.js';
+import { arrange, tidy, handPoints } from '../public/rules.js';
 
 export const MAX_PLAYERS = 8;
 export const HAND_SIZE = 9;
@@ -23,8 +23,8 @@ function shuffle(a) {
 export const newRoom = (code) => ({
   code,
   phase: 'lobby', // lobby | playing | over
-  opts: { timer: 90, jokers: false, playAfterDraw: false },
-  players: [], // { id, token, name, wins, in, hand }
+  opts: { timer: 90, jokers: true, playAfterDraw: false },
+  players: [], // { id, token, name, wins, points, round, in, hand }
   nextId: 1,
   stock: [],
   table: [], // mesa no início da vez
@@ -63,7 +63,7 @@ export function join(s, token, rawName, online) {
     if (gone < 0) fail('A sala está cheia.');
     s.players.splice(gone, 1);
   }
-  p = { id: s.nextId++, token, name, wins: 0, in: false, hand: [] };
+  p = { id: s.nextId++, token, name, wins: 0, points: 0, round: null, in: false, hand: [] };
   s.players.push(p);
   say(s, 'join', p.id);
   return p;
@@ -87,6 +87,7 @@ export function start(s, id, online, now) {
   s.stock = shuffle(Array.from({ length: s.opts.jokers ? 108 : 104 }, (_, i) => i));
   for (const p of s.players) {
     p.in = online.has(p.id);
+    p.round = null;
     p.hand = p.in ? s.stock.splice(-HAND_SIZE) : [];
   }
   const prev = s.players.findIndex((p) => p.id === s.starter);
@@ -146,6 +147,12 @@ function finish(s, winners, kind) {
   s.phase = 'over';
   s.winners = winners.map((p) => p.id);
   for (const p of winners) p.wins++;
+  // Quem bateu está com a mão vazia e soma zero; os outros somam o que sobrou.
+  for (const p of s.players) {
+    if (!p.in) continue;
+    p.round = kind === 'alone' ? 0 : handPoints(p.hand);
+    p.points += p.round;
+  }
   s.turn = s.draft = s.deadline = s.drew = null;
   s.short = false;
   say(s, kind, winners[0].id);
@@ -216,9 +223,11 @@ export function pass(s, id, online, now) {
   if (s.drew === null) s.passes++;
   const seats = s.players.filter((p) => p.in);
   if (s.passes >= seats.length) {
-    // Monte vazio e ninguém joga: ganha quem tem menos cartas.
+    // Monte vazio e ninguém joga: ganha quem tem menos cartas; no empate, menos pontos.
     const min = Math.min(...seats.map((p) => p.hand.length));
-    finish(s, seats.filter((p) => p.hand.length === min), 'stuck');
+    const few = seats.filter((p) => p.hand.length === min);
+    const low = Math.min(...few.map((p) => handPoints(p.hand)));
+    finish(s, few.filter((p) => handPoints(p.hand) === low), 'stuck');
     return;
   }
   nextTurn(s, online, now);
@@ -276,6 +285,8 @@ export function view(s, id, online, now) {
       id: p.id,
       name: p.name,
       wins: p.wins,
+      points: p.points,
+      round: p.round,
       in: p.in,
       online: online.has(p.id),
       count: p.hand.length - (p.id === s.turn ? fresh.length : 0),

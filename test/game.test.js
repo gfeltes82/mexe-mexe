@@ -11,9 +11,11 @@ const T1 = 'a'.repeat(20), T2 = 'b'.repeat(20), T3 = 'c'.repeat(20);
 
 test('trincas e sequências', () => {
   const ok = ['7s 7h 7c', '7s 7h 7c 7d', '3h 4h 5h', 'As 2s 3s', 'Qs Ks As', '5h 3h 4h',
-    'As 2s 3s 4s 5s 6s 7s 8s 9s Ts Js Qs Ks', '7s 7h *', '3h * 5h', 'Qs Ks *', 'Ks As *'];
-  const no = ['7s 7h', '7s 7h 7h\'', '7s 7h 7c 7d 7s\'', '3h 4h 5s', '3h 4h 6h', 'Ks As 2s',
-    '3h 3h\' 4h', '3h * 6h', '7s 7h 7c 7d *'];
+    'As 2s 3s 4s 5s 6s 7s 8s 9s Ts Js Qs Ks', '7s 7h *', '3h * 5h', 'Qs Ks *', 'Ks As *',
+    '7s 7h 7h\'', '7s 7h 7c 7d 7s\'', '7s 7h 7c 7d *', '7s 7h 7c 7d 7s\' 7h\' 7c\' 7d\''];
+  const no = ['7s 7h', '7s 7h 8c', '3h 4h 5s', '3h 4h 6h', 'Ks As 2s',
+    '3h 3h\' 4h', '3h * 6h',
+    '7s 7h 7c 7d 7s\' 7h\' 7c\' 7d\' *'];
   for (const t of ok) assert.ok(arrange(g(t)), t);
   for (const t of no) assert.equal(arrange(g(t)), null, t);
   assert.deepEqual(arrange(g('5h 3h *')), g('3h * 5h'));
@@ -32,7 +34,7 @@ function game(n = 2) {
 test('distribui 9 cartas e não mostra a mão dos outros', () => {
   const { s, on } = game();
   assert.deepEqual(s.players.map((p) => p.hand.length), [9, 9]);
-  assert.equal(s.stock.length, 86);
+  assert.equal(s.stock.length, 90);
   const v = JSON.stringify(G.view(s, 1, on, 0));
   assert.ok(!v.includes(T1) && !v.includes(T2));
   assert.ok(!v.includes(JSON.stringify(s.players[1].hand)));
@@ -114,7 +116,7 @@ test('sair no meio devolve as cartas e o jogo segue', () => {
   on.delete(id);
   G.leave(s, id, on, 0);
   assert.equal(s.phase, 'playing');
-  assert.equal(s.stock.length + s.players.reduce((n, p) => n + p.hand.length, 0), 104);
+  assert.equal(s.stock.length + s.players.reduce((n, p) => n + p.hand.length, 0), 108);
   const id2 = cur().id;
   G.leave(s, id2, on, 0);
   assert.equal(s.phase, 'over');
@@ -133,4 +135,25 @@ test('relógio: quem cai tem 20s; sala vazia pausa', () => {
   assert.equal(s.deadline, 92_000);
   G.syncClock(s, new Set(), 3000);
   assert.equal(s.deadline, null);
+});
+
+test('pontos: quem bate soma zero e o placar acumula', () => {
+  const { s, on, cur } = game();
+  const p = cur(), q = s.players.find((x) => x !== p);
+  p.hand = g('6s 6c 6d');
+  q.hand = g('* As Kh Qd Jc 7s Td'); // 20+15+10+10+10+7+10
+  q.points = 5;
+  G.commit(s, p.id, [g('6s 6c 6d')], on, 0);
+  assert.deepEqual([p.round, p.points, q.round, q.points], [0, 0, 82, 87]);
+});
+
+test('monte vazio: empate em cartas decide nos pontos', () => {
+  const { s, on, cur } = game();
+  s.stock = [];
+  s.players[0].hand = g('Ks');
+  s.players[1].hand = g('3h');
+  G.pass(s, cur().id, on, 0);
+  G.pass(s, cur().id, on, 0);
+  assert.deepEqual(s.winners, [2]);
+  assert.deepEqual(s.players.map((p) => p.points), [10, 3]);
 });
