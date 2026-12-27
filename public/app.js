@@ -437,6 +437,7 @@ function render({ keep, show } = {}) {
   const focus = document.activeElement?.dataset?.c ?? null;
   if (st.phase === 'lobby') return lobby();
   app.innerHTML = gameHtml();
+  if ($('#toast').classList.contains('on')) $('#toast').style.bottom = `${($('.hand')?.offsetHeight ?? 0) + 14}px`;
   if (scroll[0]) $('.board').scrollTop = scroll[0];
   if (scroll[1] && $('.hand .cards')) $('.hand .cards').scrollTop = scroll[1];
   if (scroll[2]) $('.seats').scrollLeft = scroll[2];
@@ -598,19 +599,20 @@ function gameHtml() {
   else {
     const free = loose(), groups = readyNow();
     const good = groups.filter((g) => arrange(g.cards)).length;
+    const busy = my && (put.length || undo.length);
+    const handOnly = sel.size > 1 && [...sel].every((c) => hand.includes(c));
     const draws = st.stock > 0 && !st.drewThisTurn;
     const acts = !my ? '' : `
-      ${put.length || undo.length ? `<button data-do="undo">${ICON.undo}Desfazer</button><button data-do="reset">Voltar tudo</button>` : ''}
+      ${put.length || undo.length ? `<button data-do="undo">${ICON.undo}Desfazer</button>${handOnly ? '' : '<button data-do="reset">Voltar tudo</button>'}` : ''}
       ${put.length
         ? `<button class="main" data-do="commit" ${bad ? 'disabled' : ''}>${bad ? table.some((g) => problem(g) === 'Precisa de 3 naipes') ? 'Trinca sem 3 naipes' : 'Tem jogo incompleto' : hand.length ? 'Confirmar' : 'Bater!'}</button>`
         : good
-          ? `<button data-do="${draws ? 'draw' : 'pass'}">${draws ? 'Comprar' : 'Passar'}</button><button class="main" data-do="lay">Baixar ${good > 1 ? `${good} jogos prontos` : 'jogo pronto'}</button>`
+          ? `<button data-do="${draws ? 'draw' : 'pass'}">${draws ? 'Comprar' : 'Passar'}</button><button class="main" data-do="lay">Baixar ${good > 1 ? `${good} jogos` : 'jogo'}</button>`
         : draws
           ? `<button class="main" data-do="draw">${st.opts.playAfterDraw ? 'Comprar carta' : 'Comprar e passar'}</button>`
           : '<button class="main" data-do="pass">Passar a vez</button>'}`;
     const max = innerWidth < 700 ? 12 : 24;
     const rows = Math.max(1, Math.ceil(free.length / max)), per = Math.ceil(free.length / rows);
-    const handOnly = sel.size > 1 && [...sel].every((c) => hand.includes(c));
     const kept = groups.length ? `<div class="kept" aria-label="Jogos separados">${groups.map((g) => {
       const ok = arrange(g.cards);
       return `<div class="rg ${ok ? 'ok' : ''}" data-r="${g.i}"><div class="mini">${g.cards.map((c) => card(c, sel.has(c) ? 'sel' : '')).join('')}</div>${
@@ -620,9 +622,8 @@ function gameHtml() {
     foot = `<div class="hand ${rows > 1 ? 'two' : ''}" data-hand>${kept}
       <div class="cards">${Array.from({ length: rows }, (_, r) => `<div class="line" style="--n:${Math.max(2, per)}">${free.slice(r * per, r * per + per)
         .map((c) => card(c, `${sel.has(c) ? 'sel' : ''} ${c === st.drew ? 'fresh' : ''}`)).join('')}</div>`).join('')}</div>
-      ${st.phase === 'playing' ? `<div class="acts ${put.length || undo.length || (my && good) ? 'busy' : ''}">${handOnly && !put.length && !undo.length
-        ? `<button data-do="split" class="${my ? '' : 'main'}">Separar${my ? '' : ' este jogo'}</button>`
-        : `<button data-do="sort">${ICON.sort}${SORTS[nextSort()]}</button>`}${acts}${!my && !handOnly && !groups.length ? '<p class="tip">Toque nas cartas para já separar um jogo.</p>' : ''}</div>` : ''}</div>`;
+      ${st.phase === 'playing' ? `<div class="acts ${busy ? 'busy' : ''}">${busy || (my && good) ? '' : `<button data-do="sort" aria-label="Ordenar: ${SORTS[nextSort()]}">${ICON.sort}<span>${SORTS[nextSort()]}</span></button>`}${
+        busy && !handOnly ? '' : `<button data-do="split" class="${!handOnly ? '' : arrange([...sel]) ? 'good' : my ? 'pick' : 'main'}">Separar${handOnly ? ` ${sel.size}` : ''}</button>`}${acts}${!my && !handOnly && !groups.length ? '<p class="tip">Escolha cartas e toque em Separar para deixar um jogo pronto.</p>' : ''}</div>` : ''}</div>`;
   }
   return `<div class="game ${my ? 'mine' : ''}">
     <header class="top"><div class="seats">${seats}</div><button data-react-open aria-label="Reagir">${ICON.smile}</button><button data-menu aria-label="Menu">${ICON.menu}</button></header>
@@ -693,7 +694,11 @@ function toggle(c) {
 }
 
 const acts = {
-  split: () => split([...sel]),
+  split() {
+    if (sel.size < 2) return toast('Toque em 2 ou mais cartas da sua mão e depois em Separar.');
+    if (![...sel].every((c) => inHand().includes(c))) return toast('Só dá para separar cartas da sua mão.');
+    split([...sel]);
+  },
   lay() {
     const go = readyNow().map((g) => g.cards).filter(arrange);
     if (mine() && go.length) change([...table, ...go], { show: go[0][0] });
@@ -711,7 +716,7 @@ const acts = {
     render();
   },
   reset() { change(st.base); undo = []; render(); },
-  sort() { sort = nextSort(); saveOrder(); render(); },
+  sort() { sort = nextSort(); saveOrder(); render(); toast({ suit: 'Mão por naipe', rank: 'Mão por valor', own: 'Mão na sua ordem' }[sort]); },
   leave() {
     if (st.phase === 'playing' && !acts.leave.sure) {
       acts.leave.sure = true;
