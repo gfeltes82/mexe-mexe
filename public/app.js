@@ -36,11 +36,11 @@ const SUIT = ['♠', '♥', '♣', '♦'].map((x) => x + '\uFE0E');
 const SNAME = ['espadas', 'copas', 'paus', 'ouros'];
 function card(c, cls = '') {
   const j = isJoker(c);
-  const r = j ? '★' : RANK[rankOf(c)];
+  const r = j ? '' : RANK[rankOf(c)];
   const s = j ? '' : SUIT[suitOf(c)];
   const red = j ? 'joker' : suitOf(c) % 2 ? 'red' : '';
   const name = j ? 'Curinga' : `${RNAME[rankOf(c)]} de ${SNAME[suitOf(c)]}`;
-  return `<button type="button" class="card ${red} ${cls}" data-c="${c}" aria-label="${name}" aria-pressed="${sel.has(c)}"><span>${r}<small>${s}</small></span><em>${j ? '★' : s}</em></button>`;
+  return `<button type="button" class="card ${red} ${cls}" data-c="${c}" aria-label="${name}" aria-pressed="${sel.has(c)}">${j ? '<b>J<br>O<br>K<br>E<br>R</b><em></em>' : `<span>${r}<small>${s}</small></span><em>${s}</em>`}</button>`;
 }
 
 /** Carta só de enfeite, sem interação. */
