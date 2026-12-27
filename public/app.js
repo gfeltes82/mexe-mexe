@@ -88,15 +88,15 @@ soundLabel();
 // Primeiro as gravações de public/voz; se não carregarem, a voz em português do aparelho.
 const CLIPS = {
   start: ['comeco', 'buenas', 'banco'],
-  turn: ['vez', 'contigo', 'mate', 'acorda', 'mostra', 'louco', 'firme'],
-  hurry: ['apura', 'relogio', 'lesma'],
-  nag: ['esperando', 'dormiu', 'costelao'],
+  turn: ['acorda', 'mostra', 'louco', 'firme'],
+  hurry: ['relogio', 'lesma'],
+  nag: ['dormiu', 'costelao'],
   draw: ['compra', 'colecao'],
   big: ['jogada', 'vivente'],
   bad: ['naovale'],
   short: ['faltando'],
   last: ['olho'],
-  win: ['ganhou', 'bateu', 'churrasco'],
+  win: ['bateu', 'churrasco'],
   lose: ['naofoi', 'estilo'],
   robot: ['maquina', 'maquina', 'naofoi', 'estilo'], // a do robô sai mais vezes
 };
