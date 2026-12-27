@@ -21,6 +21,7 @@ let table = []; // mesa como eu estou vendo (e mexendo, se for minha vez)
 let undo = [];
 let sel = new Set();
 let sort = store.get('mm-sort') || 'suit'; // suit | rank | own (a ordem que a pessoa montou)
+let ready = []; // jogos separados na mão, prontos para baixar
 let order = []; // ordem própria das cartas da mão
 let endsAt = null;
 let clockFull = 1;
@@ -317,9 +318,17 @@ function receive(m) {
   st.sock = ws;
   if (solo && m.phase === 'lobby') { solo = false; send({ type: 'bot' }); }
   if (!keep) { table = m.table.map((g) => [...g]); undo = []; }
+  // Partida nova: os números das cartas se repetem, então a arrumação antiga não vale.
+  const dealt = !!old && old.phase !== 'playing' && m.phase === 'playing';
+  if (dealt) { order = []; store.set('mm-order', ''); }
   syncOrder();
+  syncReady(dealt);
   // Quem só arruma a própria mão não é interrompido quando a vez muda.
-  if (old?.turnNo !== m.turnNo || old?.phase !== m.phase) { sel.clear(); if (!drag?.tidy) drag?.cancel(); }
+  if (old?.turnNo !== m.turnNo || old?.phase !== m.phase) {
+    // Quem está escolhendo cartas da mão fora da vez não perde a escolha.
+    sel = new Set(m.phase === 'playing' ? [...sel].filter((c) => m.hand.includes(c)) : []);
+    if (!drag?.tidy) drag?.cancel();
+  }
   const have = new Set([...m.hand, ...table.flat()]);
   sel = new Set([...sel].filter((c) => have.has(c)));
   endsAt = m.left === null ? null : Date.now() + m.left;
@@ -491,6 +500,40 @@ const inHand = () => {
   const cmp = { suit: bySuit, rank: byRank, own: (a, b) => order.indexOf(a) - order.indexOf(b) }[sort] ?? bySuit;
   return st.hand.filter((c) => !on.has(c)).sort(cmp);
 };
+/** Jogos separados com as cartas que ainda estão na mão; o que já foi para a mesa some daqui, e volta se desfizer. */
+const readyNow = () => {
+  const hand = new Set(inHand());
+  return ready.map((g, i) => ({ i, cards: tidy(g.filter((c) => hand.has(c))) })).filter((g) => g.cards.length);
+};
+const loose = () => { const on = new Set(ready.flat()); return inHand().filter((c) => !on.has(c)); };
+const saveReady = () => store.set('mm-ready', JSON.stringify({ code, ready }));
+function unready(cards) {
+  ready = ready.map((g) => g.filter((c) => !cards.includes(c))).filter((g) => g.length > 1);
+}
+function syncReady(fresh) {
+  if (fresh) ready = [];
+  else if (!syncReady.done) {
+    try {
+      const saved = JSON.parse(store.get('mm-ready'));
+      if (saved?.code === st.code && Array.isArray(saved.ready)) ready = saved.ready;
+    } catch { /* nada guardado */ }
+  }
+  syncReady.done = true;
+  unready(ready.flat().filter((c) => !st.hand.includes(c)));
+  saveReady();
+}
+/** Separa cartas em um jogo novo ou junta a um que já existe. */
+function split(cards, to) {
+  const target = to === undefined ? null : ready[to];
+  const rest = cards.filter((c) => !target?.includes(c));
+  if (!rest.length) return;
+  ready = ready.map((g) => (g === target ? [...g, ...rest] : g.filter((c) => !cards.includes(c))));
+  if (!target) ready.push(cards);
+  ready = ready.filter((g) => g.length > 1);
+  sel.clear();
+  saveReady();
+  render();
+}
 const saveOrder = () => {
   store.set('mm-sort', sort);
   store.set('mm-order', JSON.stringify({ code, order }));
@@ -510,11 +553,14 @@ function syncOrder() {
 }
 /** Põe as cartas antes de uma outra da mão (ou no fim) e passa a usar a ordem própria. */
 function reorder(cards, before) {
-  const shown = inHand();
+  const wasReady = ready.flat().some((c) => cards.includes(c));
+  unready(cards);
+  saveReady();
+  const shown = loose();
   const rest = shown.filter((c) => !cards.includes(c));
   const at = before === undefined ? rest.length : rest.indexOf(before);
   const next = [...rest.slice(0, at), ...shown.filter((c) => cards.includes(c)), ...rest.slice(at)];
-  if (next.every((c, i) => c === shown[i])) return;
+  if (next.every((c, i) => c === shown[i])) return wasReady ? render() : undefined;
   order = [...next, ...st.hand.filter((c) => !next.includes(c))];
   sort = 'own';
   sel.clear();
@@ -550,20 +596,33 @@ function gameHtml() {
   let foot;
   if (!me?.in) foot = '<div class="hand"><div class="watch">Você está assistindo. Entra na próxima partida.</div></div>';
   else {
+    const free = loose(), groups = readyNow();
+    const good = groups.filter((g) => arrange(g.cards)).length;
     const draws = st.stock > 0 && !st.drewThisTurn;
     const acts = !my ? '' : `
       ${put.length || undo.length ? `<button data-do="undo">${ICON.undo}Desfazer</button><button data-do="reset">Voltar tudo</button>` : ''}
       ${put.length
         ? `<button class="main" data-do="commit" ${bad ? 'disabled' : ''}>${bad ? table.some((g) => problem(g) === 'Precisa de 3 naipes') ? 'Trinca sem 3 naipes' : 'Tem jogo incompleto' : hand.length ? 'Confirmar' : 'Bater!'}</button>`
+        : good
+          ? `<button data-do="${draws ? 'draw' : 'pass'}">${draws ? 'Comprar' : 'Passar'}</button><button class="main" data-do="lay">Baixar ${good > 1 ? `${good} jogos prontos` : 'jogo pronto'}</button>`
         : draws
           ? `<button class="main" data-do="draw">${st.opts.playAfterDraw ? 'Comprar carta' : 'Comprar e passar'}</button>`
           : '<button class="main" data-do="pass">Passar a vez</button>'}`;
     const max = innerWidth < 700 ? 12 : 24;
-    const rows = Math.max(1, Math.ceil(hand.length / max)), per = Math.ceil(hand.length / rows);
-    foot = `<div class="hand ${rows > 1 ? 'two' : ''}" data-hand>
-      <div class="cards">${Array.from({ length: rows }, (_, r) => `<div class="line" style="--n:${Math.max(2, per)}">${hand.slice(r * per, r * per + per)
+    const rows = Math.max(1, Math.ceil(free.length / max)), per = Math.ceil(free.length / rows);
+    const handOnly = sel.size > 1 && [...sel].every((c) => hand.includes(c));
+    const kept = groups.length ? `<div class="kept" aria-label="Jogos separados">${groups.map((g) => {
+      const ok = arrange(g.cards);
+      return `<div class="rg ${ok ? 'ok' : ''}" data-r="${g.i}"><div class="mini">${g.cards.map((c) => card(c, sel.has(c) ? 'sel' : '')).join('')}</div>${
+        my && ok && good > 1 ? `<button data-lay="${g.i}">Baixar</button>` : `<small>${ok ? 'Pronto' : problem(g.cards)}</small>`
+      }<button class="x" data-unready="${g.i}" aria-label="Devolver para a mão">×</button></div>`;
+    }).join('')}</div>` : '';
+    foot = `<div class="hand ${rows > 1 ? 'two' : ''}" data-hand>${kept}
+      <div class="cards">${Array.from({ length: rows }, (_, r) => `<div class="line" style="--n:${Math.max(2, per)}">${free.slice(r * per, r * per + per)
         .map((c) => card(c, `${sel.has(c) ? 'sel' : ''} ${c === st.drew ? 'fresh' : ''}`)).join('')}</div>`).join('')}</div>
-      ${st.phase === 'playing' ? `<div class="acts ${put.length || undo.length ? 'busy' : ''}"><button data-do="sort">${ICON.sort}${SORTS[nextSort()]}</button>${acts}</div>` : ''}</div>`;
+      ${st.phase === 'playing' ? `<div class="acts ${put.length || undo.length || (my && good) ? 'busy' : ''}">${handOnly && !put.length && !undo.length
+        ? `<button data-do="split" class="${my ? '' : 'main'}">Separar${my ? '' : ' este jogo'}</button>`
+        : `<button data-do="sort">${ICON.sort}${SORTS[nextSort()]}</button>`}${acts}${!my && !handOnly && !groups.length ? '<p class="tip">Toque nas cartas para já separar um jogo.</p>' : ''}</div>` : ''}</div>`;
   }
   return `<div class="game ${my ? 'mine' : ''}">
     <header class="top"><div class="seats">${seats}</div><button data-react-open aria-label="Reagir">${ICON.smile}</button><button data-menu aria-label="Menu">${ICON.menu}</button></header>
@@ -628,12 +687,17 @@ function moveTo(cards, to) {
   change(next, to === 'hand' ? {} : { keep: to === 'new' ? undefined : table[to].find((c) => !set.has(c)), show: cards[0] });
 }
 function toggle(c) {
-  if (!mine()) return;
+  if (!mine() && !(st.phase === 'playing' && st.hand.includes(c))) return;
   if (!sel.delete(c)) sel.add(c);
   render({ keep: c });
 }
 
 const acts = {
+  split: () => split([...sel]),
+  lay() {
+    const go = readyNow().map((g) => g.cards).filter(arrange);
+    if (mine() && go.length) change([...table, ...go], { show: go[0][0] });
+  },
   bot: () => send({ type: 'bot' }),
   start: () => send({ type: 'start' }),
   commit: () => move('commit', { table }),
@@ -700,6 +764,8 @@ document.addEventListener('click', (e) => {
   if ('menu' in el.dataset) return $('#menu').showModal();
   if ('help' in el.dataset) { $('#help').showModal(); $('#help').scrollTop = 0; return; }
   if (!st) return;
+  if (el.dataset.lay) { const g = readyNow().find((r) => r.i === +el.dataset.lay); return g && mine() && change([...table, g.cards], { show: g.cards[0] }); }
+  if (el.dataset.unready) { ready.splice(+el.dataset.unready, 1); saveReady(); return render(); }
   if (el.dataset.do) return acts[el.dataset.do]();
   if (el.dataset.to) return moveTo([...sel], el.dataset.to === 'new' ? 'new' : +el.dataset.to);
   if (el.dataset.c) toggle(+el.dataset.c);
@@ -744,6 +810,8 @@ document.addEventListener('pointerdown', (e) => {
   };
   const at = (ev) => {
     const t = document.elementFromPoint(ev.clientX, ev.clientY);
+    const kept = t?.closest('.rg');
+    if (kept && !cards().some((k) => table.flat().includes(k))) return kept;
     if (tidying) return t?.closest('[data-hand]');
     return t?.closest('.meld') || t?.closest('.new') || t?.closest('[data-hand]') || (t?.closest('.board') ? $('.new') : null);
   };
@@ -818,6 +886,7 @@ document.addEventListener('pointerdown', (e) => {
     const next = gap(ev).next;
     end();
     if (!o) return;
+    if (o.dataset.r !== undefined) return split(list, +o.dataset.r);
     if ('hand' in o.dataset && !fixed) {
       const back = list.some((k) => table.flat().includes(k));
       if (back) moveTo(list, 'hand');
