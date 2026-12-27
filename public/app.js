@@ -87,7 +87,7 @@ soundLabel();
 // ---------- voz ----------
 // Primeiro as gravações de public/voz; se não carregarem, a voz em português do aparelho.
 const CLIPS = {
-  start: ['comeco'],
+  start: ['comeco', 'buenas', 'banco'],
   turn: ['vez', 'contigo', 'mate', 'acorda', 'mostra', 'louco', 'firme'],
   hurry: ['apura', 'relogio', 'lesma'],
   nag: ['esperando', 'dormiu', 'costelao'],
@@ -96,14 +96,16 @@ const CLIPS = {
   bad: ['naovale'],
   short: ['faltando'],
   last: ['olho'],
-  win: ['ganhou'],
+  win: ['ganhou', 'bateu', 'churrasco'],
+  lose: ['naofoi', 'estilo'],
+  robot: ['maquina', 'maquina', 'naofoi', 'estilo'], // a do robô sai mais vezes
 };
 const clips = new Map(); // nome -> AudioBuffer
 let playing = null, lastClip = '';
 function loadClips() {
   if (loadClips.done || !voiceOn) return;
   loadClips.done = true;
-  for (const n of Object.values(CLIPS).flat()) {
+  for (const n of new Set(Object.values(CLIPS).flat())) {
     fetch(`voz/${n}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
       .then((b) => audio.decodeAudioData(b)).then((b) => clips.set(n, b)).catch(() => { /* fica a voz do aparelho */ });
   }
@@ -159,7 +161,9 @@ const hush = () => {
   playing = null;
 };
 const SAY = {
-  start: ['Cartas na mão, tchê! Que vença o melhor!'],
+  start: ['Cartas na mão, tchê! Que vença o melhor!', 'Buenas, gurizada! Bora mexer essas cartas!'],
+  lose: ['Não foi dessa vez, tchê! Bora pra outra!', 'Perdeu, mas perdeu com estilo!'],
+  robot: ['Mas que vergonha, tchê! Perdeu pra uma máquina!'],
   draw: ['Não deu, né? Compra e te aquieta!', 'Mais uma pra coleção, tchê!'],
   big: ['Bah, que jogada! Tri legal!', 'Mas olha só, o vivente sabe jogar!'],
   bad: ['Opa, opa! Assim não vale, tchê!'],
@@ -377,7 +381,9 @@ function receive(m) {
     $('#toast').classList.remove('on');
     const won = m.winners.includes(m.me);
     sound(won ? [523, 659, 784, 1047] : [392, 330], 0.13);
+    // Quem entrou no meio e só assistiu não ouve que perdeu.
     if (won) speak('win', 900);
+    else if (m.players.find((p) => p.id === m.me)?.in) speak(m.players.some((p) => p.bot && m.winners.includes(p.id)) ? 'robot' : 'lose', 900);
     if (won && !calm.matches) confetti();
   }
   if (m.phase !== 'playing' && m.phase !== 'over') $('#menu').close();
