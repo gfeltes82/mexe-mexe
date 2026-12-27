@@ -13,7 +13,7 @@ button{min-height:46px;padding:9px 18px;border:0;border-radius:14px;background:v
 button:active{transform:scale(.97)}
 button.main{background:var(--sun);color:var(--ink);font-weight:700}
 button.quiet{background:none;color:var(--soft)}
-button:disabled{opacity:.5;cursor:default}
+button:disabled,button[aria-disabled=true]{opacity:.5;cursor:default}
 button svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 :focus-visible{outline:3px solid #8fd0ff;outline-offset:2px}
 #app{height:100%}

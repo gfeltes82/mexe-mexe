@@ -86,7 +86,18 @@ soundLabel();
 
 // ---------- voz ----------
 // Primeiro as gravações de public/voz; se não carregarem, a voz em português do aparelho.
-const CLIPS = { turn: ['vez', 'contigo', 'mate'], hurry: ['apura'], nag: ['esperando'], win: ['ganhou'] };
+const CLIPS = {
+  start: ['comeco'],
+  turn: ['vez', 'contigo', 'mate', 'acorda', 'mostra', 'louco', 'firme'],
+  hurry: ['apura', 'relogio', 'lesma'],
+  nag: ['esperando', 'dormiu', 'costelao'],
+  draw: ['compra', 'colecao'],
+  big: ['jogada', 'vivente'],
+  bad: ['naovale'],
+  short: ['faltando'],
+  last: ['olho'],
+  win: ['ganhou'],
+};
 const clips = new Map(); // nome -> AudioBuffer
 let playing = null, lastClip = '';
 function loadClips() {
@@ -113,6 +124,8 @@ const synth = window.speechSynthesis;
 let voiceOn = store.get('mm-voice') !== '0';
 let unlocked = false;
 let nagged = 0; // vez em que já apressou
+let draws = 0; // compras minhas: a voz comenta uma sim, uma não
+let close = new Set(); // quem está com uma carta só
 let turnAt = 0; // quando a minha vez começou
 const isPt = (v) => /^pt/i.test(v.lang);
 function pickVoice() {
@@ -146,6 +159,12 @@ const hush = () => {
   playing = null;
 };
 const SAY = {
+  start: ['Cartas na mão, tchê! Que vença o melhor!'],
+  draw: ['Não deu, né? Compra e te aquieta!', 'Mais uma pra coleção, tchê!'],
+  big: ['Bah, que jogada! Tri legal!', 'Mas olha só, o vivente sabe jogar!'],
+  bad: ['Opa, opa! Assim não vale, tchê!'],
+  short: ['Tá faltando carta aí, vivente!'],
+  last: ['Abre o olho, que tem gente quase batendo!'],
   turn: [
     'Bah, {nome}, é a tua vez, tchê!',
     'Te mexe, {nome}, que agora é contigo!',
@@ -336,11 +355,17 @@ function receive(m) {
   const started = mine() && !(old?.phase === 'playing' && old.turn === old.me);
   if (!mine() && old?.phase === 'playing' && old.turn === old.me) hush();
   if (!mine()) for (const a of $('#banner').getAnimations()) a.cancel();
+  // Só conta quando a jogada termina: durante a vez, a pessoa ainda pode pegar as cartas de volta.
+  const one = new Set(m.players.filter((p) => p.in && p.id !== m.me && p.count === 1 && (p.id !== m.turn || close.has(p.id))).map((p) => p.id));
+  const alert = !!old && !dealt && m.phase === 'playing' && [...one].some((id) => !close.has(id));
+  close = m.phase === 'playing' ? one : new Set();
+  if (dealt) draws = 0;
+  if (!started && (dealt || alert)) speak(dealt ? 'start' : 'last', 450);
   if (started) {
     navigator.vibrate?.(120);
     sound([523, 784]);
     turnAt = Date.now();
-    speak('turn', 450);
+    speak(dealt ? 'start' : alert ? 'last' : 'turn', 450);
     if (!calm.matches) {
       $('#banner').animate([
         { opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'scale(1)', offset: 0.2 },
@@ -388,6 +413,10 @@ function confetti() {
 function announce(e) {
   if (e.kind === 'play') sound([330, 440], 0.06, 0.08);
   if (e.kind === 'draw') sound([240], 0, 0.07);
+  if (e.id === st.me && !mine()) {
+    if (e.kind === 'draw' && draws++ % 2 === 0) speak('draw', 250);
+    if (e.kind === 'play' && e.n >= 4) speak('big', 250);
+  }
   if (e.id === st.me && ['play', 'pass', 'join'].includes(e.kind)) return;
   const who = e.id === st.me ? 'Você' : e.name;
   const msg = {
@@ -605,7 +634,7 @@ function gameHtml() {
     const acts = !my ? '' : `
       ${put.length || undo.length ? `<button data-do="undo">${ICON.undo}Desfazer</button>${handOnly ? '' : '<button data-do="reset">Voltar tudo</button>'}` : ''}
       ${put.length
-        ? `<button class="main" data-do="commit" ${bad ? 'disabled' : ''}>${bad ? table.some((g) => problem(g) === 'Precisa de 3 naipes') ? 'Trinca sem 3 naipes' : 'Tem jogo incompleto' : hand.length ? 'Confirmar' : 'Bater!'}</button>`
+        ? `<button class="main" data-do="commit" ${bad ? 'aria-disabled="true"' : ''}>${bad ? table.some((g) => problem(g) === 'Precisa de 3 naipes') ? 'Trinca sem 3 naipes' : 'Tem jogo incompleto' : hand.length ? 'Confirmar' : 'Bater!'}</button>`
         : good
           ? `<button data-do="${draws ? 'draw' : 'pass'}">${draws ? 'Comprar' : 'Passar'}</button><button class="main" data-do="lay">Baixar ${good > 1 ? `${good} jogos` : 'jogo'}</button>`
         : draws
@@ -705,7 +734,13 @@ const acts = {
   },
   bot: () => send({ type: 'bot' }),
   start: () => send({ type: 'start' }),
-  commit: () => move('commit', { table }),
+  commit() {
+    const wrong = table.filter((g) => !arrange(g));
+    if (!wrong.length) return move('commit', { table });
+    const short = wrong.some((g) => g.length < 3);
+    speak(short ? 'short' : 'bad');
+    toast(short ? 'Cada jogo precisa de pelo menos 3 cartas.' : 'O jogo com contorno vermelho não vale. Arrume antes de confirmar.');
+  },
   draw: () => { table = st.base; undo = []; sel.clear(); move('draw'); },
   pass: () => { table = st.base; undo = []; sel.clear(); move('pass'); },
   undo() {
