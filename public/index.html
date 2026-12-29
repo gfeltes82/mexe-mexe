@@ -20,7 +20,12 @@
 </head>
 <body>
 <main id="app"></main>
-<div id="react" role="group" aria-label="Reações"></div>
+<div id="react" role="group" aria-label="Conversa e reações">
+  <div id="log" role="log" aria-label="Mensagens"></div>
+  <form id="say"><input type="text" maxlength="120" placeholder="Escreva para a mesa" aria-label="Mensagem" autocomplete="off" enterkeyhint="send"><button class="main">Enviar</button></form>
+  <div id="faces"></div>
+  <div id="hush"></div>
+</div>
 <div id="banner" aria-hidden="true">Sua vez!</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <dialog id="help">
@@ -34,9 +39,19 @@
   <p><b>Para mover cartas:</b> toque em uma ou mais e depois em “Pôr aqui” ou “Novo jogo”. Ou arraste. No celular, segure um instante a carta da mesa antes de arrastar. Leve a carta até a borda de cima ou de baixo da mesa para ela rolar.</p>
   <p><b>Arrumar a mão:</b> arraste suas cartas de lado para deixá-las na ordem que quiser, mesmo fora da sua vez. O botão embaixo da mão troca entre “Por naipe”, “Por valor” e “Minha ordem”.</p>
   <p><b>Deixar um jogo pronto:</b> a qualquer momento, na sua vez ou enquanto os outros jogam, toque em 2 ou mais cartas da mão e em “Separar”. Na sua vez, um toque em “Baixar” põe tudo na mesa, e é só confirmar.</p>
+  <p><b>Rever a jogada:</b> o botão acima da mesa mostra, devagar, o que mudou na última jogada. Verde é carta que saiu da mão; amarelo é carta que trocou de lugar.</p>
+  <p><b>Conversar:</b> o balão no alto da tela abre as mensagens e as reações. Ali também dá para silenciar alguém.</p>
+  <p><b>Robôs:</b> quem criou a sala escolhe o nível. Em todos eles, o robô só conhece as próprias cartas e a mesa.</p>
   <p><b>Se o tempo acabar:</b> a jogada vale se a mesa estiver certa. Senão, as cartas voltam e você compra uma.</p>
   <p><b>Pontos:</b> quem bate não soma nada. Os outros somam as cartas que ficaram na mão: curinga 20, Ás 15, Rei, Dama e Valete 10, e as demais o próprio número. O placar soma as partidas, e quem tem menos pontos está na frente.</p>
   <form method="dialog"><button class="main">Entendi</button></form>
+</dialog>
+<dialog id="replay">
+  <h2></h2>
+  <p id="yourturn" hidden>É a sua vez de jogar!</p>
+  <p id="told" aria-live="polite"></p>
+  <div id="scene"></div>
+  <form method="dialog"><button type="button" data-rerun>Ver de novo</button><button class="main">Voltar ao jogo</button></form>
 </dialog>
 <dialog id="ios">
   <h2>Instalar no iPhone</h2>

@@ -4,8 +4,11 @@ import { think } from './bot.js';
 
 export const MAX_PLAYERS = 8;
 export const HAND_SIZE = 9;
+export const MAX_CHAT = 120;
+const KEEP_CHAT = 40;
 const AWAY_MS = 20_000; // tempo de quem caiu da conexão
 const BOT_MS = 2200; // o robô "pensa" um pouco para dar para acompanhar
+export const LEVELS = ['easy', 'medium', 'hard'];
 const BOT_NAMES = ['Zé', 'Bia', 'Tonho', 'Lia', 'Chico', 'Nena', 'Juca'];
 
 export class GameError extends Error {}
@@ -26,7 +29,7 @@ function shuffle(a) {
 export const newRoom = (code) => ({
   code,
   phase: 'lobby', // lobby | playing | over
-  opts: { timer: 90, jokers: true, playAfterDraw: false },
+  opts: { timer: 90, jokers: true, playAfterDraw: false, level: 'medium' },
   players: [], // { id, token, name, wins, points, round, in, hand }
   nextId: 1,
   stock: [],
@@ -37,12 +40,14 @@ export const newRoom = (code) => ({
   drew: null, // carta comprada nesta vez
   passes: 0,
   last: [], // cartas baixadas na última jogada
+  replay: null, // { id, name, before }: quem fez a última jogada e como estava a mesa
   winners: [],
   starter: null,
   deadline: null,
   short: false, // prazo reduzido porque o jogador caiu
   event: null,
   seq: 0,
+  chat: [], // últimas mensagens: { n, id, name, text }
 });
 
 const byId = (s, id) => s.players.find((p) => p.id === id);
@@ -75,6 +80,19 @@ export function join(s, token, rawName, online) {
   return p;
 }
 
+/** Guarda uma mensagem e a devolve, ou null se veio vazia. */
+export function chat(s, id, raw) {
+  if (typeof raw !== 'string') return null;
+  // Quebra de linha, caractere invisível e texto invertido viram espaço.
+  const text = [...raw.replace(/[\p{Cc}\p{Zl}\p{Zp}\u200B\u202A-\u202E\u2066-\u2069]+/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, MAX_CHAT).join('');
+  const p = byId(s, id);
+  if (!text || !p) return null;
+  s.chat ??= [];
+  const msg = { n: (s.chat.at(-1)?.n ?? 0) + 1, id, name: p.name, text };
+  s.chat = [...s.chat, msg].slice(-KEEP_CHAT);
+  return msg;
+}
+
 export function addBot(s, id, online) {
   if (id !== hostId(s, online)) fail('Só quem criou a sala chama robôs.');
   if (s.phase === 'playing') fail('A partida já começou.');
@@ -94,10 +112,12 @@ export function removeBot(s, id, botId, online) {
 export function setOpts(s, id, o, online) {
   if (id !== hostId(s, online)) fail('Só quem criou a sala muda as regras.');
   if (s.phase === 'playing') fail('A partida já começou.');
+  const flag = (k) => (typeof o?.[k] === 'boolean' ? o[k] : s.opts[k]);
   s.opts = {
-    timer: [0, 60, 90, 180].includes(o?.timer) ? o.timer : 90,
-    jokers: !!o?.jokers,
-    playAfterDraw: !!o?.playAfterDraw,
+    timer: [0, 60, 90, 180].includes(o?.timer) ? o.timer : s.opts.timer,
+    jokers: flag('jokers'),
+    playAfterDraw: flag('playAfterDraw'),
+    level: LEVELS.includes(o?.level) ? o.level : s.opts.level ?? 'medium',
   };
 }
 
@@ -117,7 +137,7 @@ export function start(s, id, online, now) {
     ? seats[crypto.getRandomValues(new Uint32Array(1))[0] % seats.length]
     : after(s, prev);
   Object.assign(s, {
-    phase: 'playing', table: [], last: [], winners: [], passes: 0, starter: first.id,
+    phase: 'playing', table: [], last: [], replay: null, winners: [], passes: 0, starter: first.id,
   });
   beginTurn(s, first.id, online, now);
   say(s, 'start', first.id);
@@ -222,6 +242,7 @@ export function commit(s, id, table, online, now) {
       ? 'Tem jogo incompleto na mesa.'
       : 'Jogada ilegal: a trinca precisa de 3 naipes diferentes.');
   }
+  s.replay = { id, name: p.name, before: s.table };
   s.table = done;
   s.last = played;
   s.passes = 0;
@@ -267,11 +288,16 @@ export function pass(s, id, online, now) {
 }
 
 function botTurn(s, p, online, now) {
-  let table = think(s.table, p.hand);
+  const plan = () => think(s.table, p.hand, {
+    level: p.level ?? s.opts.level,
+    canDraw: s.drew === null && s.stock.length > 0,
+    close: s.players.some((q) => q.in && q !== p && q.hand.length <= 3),
+  });
+  let table = plan();
   if (!table && s.stock.length) {
     draw(s, p.id, online, now);
     if (s.turn !== p.id) return;
-    table = think(s.table, p.hand);
+    table = plan();
   }
   if (table) commit(s, p.id, table, online, now);
   else pass(s, p.id, online, now);
@@ -350,6 +376,8 @@ export function view(s, id, online, now) {
     drew: s.turn === id ? s.drew : null,
     drewThisTurn: s.drew !== null,
     winners: s.winners,
+    // A mesa depois da jogada é a própria base: só baixar carta muda a mesa.
+    replay: s.replay ? { ...s.replay, played: s.last } : null,
     event: s.event,
   };
 }

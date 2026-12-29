@@ -58,6 +58,8 @@ const ICON = {
   sort: svg('M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4'),
   bot: svg('M12 7V3M6 7h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM9 12v1M15 12v1M9.5 16h5'),
   smile: svg('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.5M15 9.5v.5'),
+  talk: svg('M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 10.5h.01M12 10.5h.01M16 10.5h.01'),
+  again: svg('M4 5v5h5M4.5 10a8 8 0 1 1-.5 4'),
   phone: svg('M12 4v11M7 11l5 5 5-5M5 20h14'),
   share: svg('M12 15V3M7 8l5-5 5 5M5 13v7h14v-7'),
 };
@@ -308,7 +310,8 @@ function connect() {
     if (sock !== ws || e.data === 'pong') return;
     const m = JSON.parse(e.data);
     if (m.type === 'state') { retry = 0; store.set('mm-room', m.code); receive(m); }
-    else if (m.type === 'react') bubble(m);
+    else if (m.type === 'react') { if (REACT[m.n] && !quiet.has(m.id)) bubble(m.id, REACT[m.n]); }
+    else if (m.type === 'chat') hear(m);
     else if (m.type === 'gone') { store.set('mm-room', ''); leaving = true; st = null; code = ''; history.replaceState(null, '', '/'); door('Essa sala não existe mais.'); }
     else if (m.type === 'error') {
       if (st) toast(m.msg);
@@ -389,17 +392,23 @@ function receive(m) {
   if (m.phase !== 'playing' && m.phase !== 'over') $('#menu').close();
   document.title = mine() ? 'Sua vez! Mexe-Mexe' : 'Mexe-Mexe online';
   render();
+  replayTurn();
+  if (chatOpen()) showChat();
   if (m.event && old && m.event.seq !== old.event?.seq && m.phase !== 'over') announce(m.event);
   if (m.phase === 'over' && old?.phase === 'playing') $('.board').scrollTop = 0;
 }
 // Balão que sai do avatar; fica fora da mesa para sobreviver aos redesenhos.
-function bubble({ id, n }) {
+function bubble(id, text) {
   const seat = document.querySelector(`.seat[data-p="${id}"], .people [data-p="${id}"]`);
-  if (!seat || !REACT[n]) return;
+  if (!seat) return false;
+  document.querySelector(`.bubble[data-of="${id}"]`)?.remove();
   const r = seat.getBoundingClientRect();
   const el = document.createElement('div');
   el.className = 'bubble';
-  el.textContent = REACT[n];
+  el.textContent = text;
+  el.dataset.of = id;
+  const ms = Math.min(7000, 2200 + text.length * 60); // texto maior fica mais tempo
+  el.style.animationDuration = `${ms}ms`;
   document.body.append(el);
   const w = el.offsetWidth;
   const x = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2));
@@ -407,8 +416,128 @@ function bubble({ id, n }) {
   el.style.top = `${r.bottom + 4}px`;
   el.style.setProperty('--tip', `${Math.max(14, Math.min(w - 14, r.left + r.width / 2 - x))}px`);
   sound([660, 880], 0.05, 0.05);
-  setTimeout(() => el.remove(), 2600);
+  setTimeout(() => el.remove(), ms);
+  return true;
 }
+
+// ---------- conversa ----------
+const chatBox = $('#react');
+const chatOpen = () => chatBox.classList.contains('on');
+/** Tem mais alguém de verdade na sala? Com robô não há com quem conversar. */
+const company = () => !!st?.players.some((p) => p.id !== st.me && !p.bot);
+let chat = [], seen = 0, quiet = new Set(); // quiet: quem eu silenciei, só neste aparelho
+const unread = () => (company() ? chat.filter((c) => c.n > seen && c.id !== st?.me && !quiet.has(c.id)).length : 0);
+const badge = () => { const n = unread(); return n ? `<b class="dot" aria-label="${n} ${n === 1 ? 'mensagem nova' : 'mensagens novas'}">${n > 9 ? '9+' : n}</b>` : ''; };
+const saveChat = () => store.set('mm-chat', JSON.stringify({ code, seen, quiet: [...quiet] }));
+function hear({ all, msg }) {
+  if (all) {
+    chat = all;
+    let saved = null;
+    try { saved = JSON.parse(store.get('mm-chat')); } catch { /* nada guardado */ }
+    const same = saved?.code === code;
+    // Quem acabou de chegar não recebe a conversa antiga como novidade.
+    seen = same ? saved.seen : all.at(-1)?.n ?? 0;
+    quiet = new Set(same && Array.isArray(saved.quiet) ? saved.quiet : []);
+    saveChat();
+  } else {
+    chat = [...chat.filter((c) => c.n !== msg.n), msg].slice(-40);
+    if (!quiet.has(msg.id) && !chatOpen() && !bubble(msg.id, msg.text)) toast(`${msg.name}: ${msg.text}`);
+  }
+  showChat();
+}
+function showChat() {
+  const open = chatOpen(), here = company();
+  if (open && chat.length) { seen = chat.at(-1).n; saveChat(); }
+  const b = $('[data-react-open]');
+  if (b) b.innerHTML = (here ? ICON.talk + badge() : ICON.smile);
+  $('#say').hidden = $('#log').hidden = $('#hush').hidden = !here;
+  if (!open || !here) return;
+  const log = $('#log');
+  const list = chat.filter((c) => !quiet.has(c.id));
+  log.innerHTML = list.map((c) => `<p class="${c.id === st.me ? 'me' : ''}"><b style="--c:${HUES[c.id % 8]}">${c.id === st.me ? 'Você' : esc(c.name)}</b> ${esc(c.text)}</p>`).join('')
+    || '<p class="none">Nenhuma mensagem ainda. Todos na sala leem o que você mandar.</p>';
+  log.scrollTop = log.scrollHeight;
+  $('#hush').innerHTML = st.players.filter((p) => p.id !== st.me && !p.bot)
+    .map((p) => `<button type="button" data-quiet="${p.id}" aria-pressed="${quiet.has(p.id)}">${quiet.has(p.id) ? 'Voltar a ouvir' : 'Silenciar'} ${esc(p.name)}</button>`).join('');
+}
+$('#say').onsubmit = (e) => {
+  e.preventDefault();
+  const box = $('#say input'), text = box.value.trim();
+  if (!text) return;
+  if (ws?.readyState !== 1) return toast('Sem conexão. Aguarde um instante.');
+  if (Date.now() - (showChat.sent ?? 0) < 800) return; // o servidor também segura quem dispara
+  showChat.sent = Date.now();
+  send({ type: 'chat', text });
+  box.value = '';
+};
+
+// ---------- rever a última jogada ----------
+const same = (a, b) => a.length === b.length && a.every((c) => b.includes(c));
+/** Só os jogos que mudaram: antes, depois e as cartas que saíram da mão. */
+function lastPlay() {
+  const r = st?.replay;
+  if (!r) return null;
+  const after = st.base;
+  return {
+    who: r.id === st.me ? 'Você' : r.name, played: r.played,
+    before: r.before.filter((g) => !after.some((h) => same(g, h))),
+    after: after.filter((g) => !r.before.some((h) => same(g, h))),
+    still: after.filter((g) => r.before.some((h) => same(g, h))).length,
+  };
+}
+const replayBox = $('#replay');
+let scene = null;
+function replay() {
+  scene = lastPlay();
+  if (!scene) return;
+  if (!replayBox.open) replayBox.showModal();
+  replayBox.scrollTop = 0;
+  replayTurn();
+  const { who, played, before, after, still: kept } = scene;
+  const n = `${played.length} ${played.length === 1 ? 'carta' : 'cartas'}`;
+  const from = new Map(before.flatMap((g, i) => g.map((c) => [c, i])));
+  // Mexeu de lugar: a carta da mesa que foi parar longe da maioria do jogo dela.
+  const moved = new Set(after.flatMap((g) => {
+    const home = g.filter((c) => from.has(c)).map((c) => from.get(c));
+    const main = home.sort((a, b) => home.filter((x) => x === b).length - home.filter((x) => x === a).length)[0];
+    return g.filter((c) => from.has(c) && from.get(c) !== main);
+  }));
+  const face = (c, cls) => still(c).replace('class="card', `data-k="${c}" class="card ${cls}`);
+  const draw = (groups, loose) => {
+    $('#scene').innerHTML = (loose ? `<div class="from"><small>${who === 'Você' ? 'Da sua mão' : `Da mão de ${esc(who)}`}</small><div class="cards">${played.map((c) => face(c, 'fresh')).join('')}</div></div>` : '')
+      + groups.map((g) => `<div class="meld ${g.length > 5 ? 'long' : ''}"><div class="cards">${g.map((c) => face(c, played.includes(c) ? 'fresh' : !loose && moved.has(c) ? 'moved' : '')).join('')}</div></div>`).join('');
+  };
+  $('#replay h2').textContent = `Jogada de ${who === 'Você' ? 'você' : who}`.replace('Jogada de você', 'Sua jogada');
+  const rest = kept ? ` ${kept === 1 ? 'O outro jogo da mesa não mudou.' : `Os outros ${kept} jogos da mesa não mudaram.`}` : '';
+  $('#told').textContent = before.length ? 'Antes: a mesa estava assim.' : 'Antes: as cartas ainda na mão.';
+  draw(before, true);
+  // Reserva a altura das duas cenas, para a janela não pular.
+  const box = $('#scene');
+  box.style.minHeight = '';
+  const tall = box.offsetHeight;
+  draw(after, false);
+  box.style.minHeight = `${Math.max(tall, box.offsetHeight)}px`;
+  draw(before, true);
+  clearTimeout(replay.t);
+  replay.t = setTimeout(() => {
+    if (!replayBox.open) return;
+    const at = new Map([...box.querySelectorAll('[data-k]')].map((el) => [el.dataset.k, el.getBoundingClientRect()]));
+    draw(after, false);
+    $('#told').textContent = `${who} baixou ${n}${moved.size ? ` e mudou ${moved.size} de lugar na mesa` : ''}.${rest}`;
+    if (calm.matches) return;
+    let i = 0;
+    for (const el of box.querySelectorAll('[data-k]')) {
+      const a = at.get(el.dataset.k), b = el.getBoundingClientRect();
+      if (!a) continue;
+      const mark = el.matches('.moved,.fresh');
+      el.style.zIndex = mark ? 2 : 1;
+      el.animate([{ translate: `${a.left - b.left}px ${a.top - b.top}px` }, { translate: '0 0' }],
+        { duration: 900, delay: mark ? 500 + i++ * 220 : 0, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'backwards' });
+    }
+  }, 1700);
+}
+const replayTurn = () => { $('#yourturn').hidden = !mine(); };
+replayBox.addEventListener('close', () => clearTimeout(replay.t));
 function confetti() {
   const box = document.createElement('div');
   box.className = 'bits';
@@ -502,9 +631,16 @@ function render({ keep, show } = {}) {
   }
 }
 
+const levelHtml = () => {
+  const bots = st.players.filter((p) => p.bot);
+  if (!bots.length) return '';
+  const now = st.opts.level ?? 'medium';
+  return `<div><div class="cap">${bots.length === 1 ? `Nível de ${esc(bots[0].name)}` : 'Nível dos robôs'}</div><div class="seg three">${[['easy', 'Fácil'], ['medium', 'Médio'], ['hard', 'Difícil']]
+    .map(([v, t]) => `<label><input type="radio" name="level" value="${v}" ${v === now ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></div>`;
+};
 const optsHtml = (host) => {
   const o = st.opts, d = host ? '' : 'disabled';
-  return `<fieldset id="opts" ${d} aria-label="Regras da mesa">
+  return `<fieldset id="opts" ${d} aria-label="Regras da mesa">${levelHtml()}
     <div><div class="cap">Tempo por jogada</div><div class="seg">${[[60, '1 min'], [90, '1:30'], [180, '3 min'], [0, 'Livre']]
       .map(([v, t]) => `<label><input type="radio" name="timer" value="${v}" ${v === o.timer ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></div>
     <label class="check">Quem compra ainda pode jogar na mesma vez<input type="checkbox" id="o-draw" ${o.playAfterDraw ? 'checked' : ''}></label>
@@ -661,10 +797,11 @@ function gameHtml() {
         busy && !handOnly ? '' : `<button data-do="split" class="${!handOnly ? '' : arrange([...sel]) ? 'good' : my ? 'pick' : 'main'}">Separar${handOnly ? ` ${sel.size}` : ''}</button>`}${acts}${!my && !handOnly && !groups.length ? '<p class="tip">Escolha cartas e toque em Separar para deixar um jogo pronto.</p>' : ''}</div>` : ''}</div>`;
   }
   return `<div class="game ${my ? 'mine' : ''}">
-    <header class="top"><div class="seats">${seats}</div><button data-react-open aria-label="Reagir">${ICON.smile}</button><button data-menu aria-label="Menu">${ICON.menu}</button></header>
+    <header class="top"><div class="seats">${seats}</div><button data-react-open aria-label="${company() ? 'Conversar e reagir' : 'Reagir'}">${company() ? ICON.talk + badge() : ICON.smile}</button><button data-menu aria-label="Menu">${ICON.menu}</button></header>
     <section class="board">
       ${st.phase === 'over' ? overHtml() : ''}
       <div class="status"><h2>${title}</h2><div class="stock"><span id="secs"></span><i></i><span aria-label="${st.stock} cartas no monte">${st.stock}</span></div></div>
+      ${st.replay ? `<button class="rerun" data-rerun>${ICON.again}${st.replay.id === st.me ? 'Rever a sua jogada' : `Rever a jogada de ${esc(st.replay.name)}`}</button>` : ''}
       <div class="melds ${my && sel.size ? 'picking' : ''}">${melds}${my
         ? `<button class="new" data-to="new" ${sel.size ? '' : 'disabled'}>Novo jogo</button>`
         : table.length || st.phase === 'over' ? '' : '<p class="empty">A mesa está vazia. A primeira trinca ou sequência aparece aqui.</p>'}</div>
@@ -678,7 +815,7 @@ function overHtml() {
     <div><b>${p.id === st.me ? 'Você' : esc(p.name)}</b><small>${p.wins} ${p.wins === 1 ? 'vitória' : 'vitórias'}${p.round === null ? '' : ` · +${p.round} nesta partida`}</small></div>
     <strong>${p.points}<small>pontos</small></strong></li>`).join('');
   return `<div class="done"><h2>${esc(names.join(' e ') || 'Alguém')} ${names.length > 1 ? 'ganharam' : 'ganhou'}!</h2>
-    ${why ? `<p>${why}</p>` : ''}<ol>${score}</ol><p>Quem tem menos pontos está na frente.</p><div class="row">${startHtml('Jogar de novo')}${botHtml()}<button data-do="share">Convidar</button></div></div>`;
+    ${why ? `<p>${why}</p>` : ''}<ol>${score}</ol><p>Quem tem menos pontos está na frente.</p>${st.host === st.me && levelHtml() ? `<fieldset id="opts" aria-label="Nível do robô">${levelHtml()}</fieldset>` : ''}<div class="row">${startHtml('Jogar de novo')}${botHtml()}<button data-do="share">Convidar</button></div></div>`;
 }
 
 function tick() {
@@ -787,7 +924,8 @@ const acts = {
 };
 
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('#react, [data-react-open]')) $('#react').classList.remove('on');
+  // composedPath: silenciar redesenha a lista e tira o botão tocado da página.
+  if (!e.composedPath().some((n) => n.id === 'react' || n.dataset?.reactOpen !== undefined)) chatBox.classList.remove('on');
   const el = e.target.closest('button');
   if (!el) return;
   if ('sound' in el.dataset) {
@@ -804,7 +942,12 @@ document.addEventListener('click', (e) => {
     return voiceOn ? speak('turn', 300) : hush();
   }
   if ('install' in el.dataset) return install();
-  if ('reactOpen' in el.dataset) return $('#react').classList.toggle('on');
+  if ('reactOpen' in el.dataset) {
+    if (chatBox.classList.toggle('on')) for (const b of document.querySelectorAll('.bubble')) b.remove();
+    return showChat();
+  }
+  if (el.dataset.quiet) { const id = +el.dataset.quiet; if (!quiet.delete(id)) quiet.add(id); saveChat(); return showChat(); }
+  if ('rerun' in el.dataset) return replay();
   if (el.dataset.react) { $('#react').classList.remove('on'); return send({ type: 'react', n: +el.dataset.react }); }
   if (el.dataset.kick) return send({ type: 'bot', remove: +el.dataset.kick });
   if ('menu' in el.dataset) return $('#menu').showModal();
@@ -818,7 +961,11 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (!e.target.closest('#opts')) return;
-  send({ type: 'opts', opts: { timer: +$('[name=timer]:checked').value, playAfterDraw: $('#o-draw').checked, jokers: $('#o-jokers').checked } });
+  // No fim da partida só o nível aparece; o que não está na tela fica como estava.
+  send({ type: 'opts', opts: {
+    timer: $('[name=timer]') ? +$('[name=timer]:checked').value : undefined,
+    playAfterDraw: $('#o-draw')?.checked, jokers: $('#o-jokers')?.checked, level: $('[name=level]:checked')?.value,
+  } });
 });
 
 // Arrastar: na mão e com mouse começa ao mover; carta da mesa no toque pede segurar um instante,
@@ -951,7 +1098,7 @@ document.addEventListener('touchmove', (e) => { if (drag?.ready() && e.cancelabl
 document.addEventListener('contextmenu', (e) => { if (e.target.closest('.game .card')) e.preventDefault(); });
 document.addEventListener('dragstart', (e) => e.preventDefault());
 
-$('#react').innerHTML = REACT.map((t, i) => `<button data-react="${i}">${t}</button>`).join('');
+$('#faces').innerHTML = REACT.map((t, i) => `<button data-react="${i}">${t}</button>`).join('');
 
 // Recarregou a página no meio do jogo: volta direto para a mesa.
 if (code && !/^[A-Z]{5}$/.test(code)) code = '';

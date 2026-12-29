@@ -1,5 +1,6 @@
 // Jogador do computador: escolhe a jogada olhando só a própria mão e a mesa.
 import { arrange, isJoker, rankOf, suitOf } from '../public/rules.js';
+import { solve } from './solver.js';
 
 /** Tira uma carta da mesa se o que sobra continua valendo (podendo partir a sequência em duas). */
 function steal(table, card) {
@@ -76,8 +77,8 @@ function options(table, hand) {
   return out.filter(Boolean);
 }
 
-/** Devolve a mesa depois da jogada, ou null se não há o que baixar. */
-export function think(table, hand) {
+/** Médio: vai baixando a melhor carta que enxerga, uma jogada de cada vez. */
+function medium(table, hand) {
   let t = table, h = hand, played = 0;
   while (h.length) {
     const best = options(t, h).sort((a, b) => b.score - a.score)[0];
@@ -88,4 +89,42 @@ export function think(table, hand) {
     played += best.used.length;
   }
   return played ? t : null;
+}
+
+/** Fácil: um jogo por vez, só com a própria mão; encosta uma carta na mesa de vez em quando e às vezes nem percebe que dava. */
+function easy(table, hand, canDraw) {
+  if (canDraw && Math.random() < 0.15) return null;
+  const best = options([], hand).sort((a, b) => b.score - a.score)[0];
+  if (best) return [...table, ...best.table];
+  if (canDraw && Math.random() < 0.25) return null;
+  for (const c of hand) {
+    if (isJoker(c) && hand.length > 1) continue;
+    const i = table.findIndex((g) => arrange([...g, c]));
+    if (i >= 0) return table.map((g, k) => (k === i ? arrange([...g, c]) : g));
+  }
+  return null;
+}
+
+/** Difícil: a melhor remontagem possível; quando dá no mesmo, prefere a jogada simples do médio. */
+function hard(table, hand, close) {
+  const top = solve(table, hand, close);
+  if (!top) return null;
+  const spent = (t) => {
+    const all = new Set(t.flat()), used = hand.filter((c) => all.has(c));
+    const wild = used.filter(isJoker).length;
+    return [used.length - wild, wild];
+  };
+  const plain = medium(table, hand);
+  if (!plain) return top;
+  const [n, j] = spent(top), [pn, pj] = spent(plain);
+  return pn >= n && pj <= j ? plain : top;
+}
+
+/**
+ * Devolve a mesa depois da jogada, ou null se não há o que baixar.
+ * O robô só conhece a mão dele, a mesa e o que todos veem: se há monte e se alguém está quase batendo.
+ */
+export function think(table, hand, { level = 'medium', canDraw = true, close = false } = {}) {
+  if (level === 'easy') return easy(table, hand, canDraw);
+  return level === 'hard' ? hard(table, hand, close) : medium(table, hand);
 }

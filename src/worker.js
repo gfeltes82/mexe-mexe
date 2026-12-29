@@ -6,6 +6,7 @@ const IDLE_MS = 24 * 60 * 60 * 1000; // sala parada some depois de um dia
 const MAX_MSG = 4096;
 const REACTIONS = 8;
 const REACT_MS = 1200;
+const CHAT_MS = 600;
 
 const randomCode = () =>
   [...crypto.getRandomValues(new Uint8Array(5))].map((b) => LETTERS[b % LETTERS.length]).join('');
@@ -34,6 +35,7 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.reacted = new Map(); // id -> hora da última reação
+    this.chatted = new Map(); // id -> hora da última mensagem
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
       this.s = (await ctx.storage.get('state')) ?? null;
@@ -98,6 +100,7 @@ export class Room extends DurableObject {
         const p = G.join(s, m.token, m.name, this.online());
         ws.serializeAttachment({ id: p.id });
         G.syncClock(s, this.online(), now);
+        ws.send(JSON.stringify({ type: 'chat', all: s.chat ?? [] }));
       } else {
         if (id === undefined) return;
         if (m.type === 'react') {
@@ -105,6 +108,15 @@ export class Room extends DurableObject {
           if (now - (this.reacted.get(id) ?? 0) < REACT_MS) return;
           this.reacted.set(id, now);
           for (const [other] of this.sockets()) other.send(JSON.stringify({ type: 'react', id, n: m.n }));
+          return;
+        }
+        if (m.type === 'chat') {
+          if (now - (this.chatted.get(id) ?? 0) < CHAT_MS) return;
+          const msg = G.chat(s, id, m.text);
+          if (!msg) return;
+          this.chatted.set(id, now);
+          await this.save();
+          for (const [other] of this.sockets()) other.send(JSON.stringify({ type: 'chat', msg }));
           return;
         }
         let online = this.online();
